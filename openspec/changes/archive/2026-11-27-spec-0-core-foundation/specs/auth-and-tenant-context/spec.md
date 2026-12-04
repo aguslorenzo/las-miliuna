@@ -1,0 +1,53 @@
+# Spec: Authentication and Tenant Context Resolution (`auth-and-tenant-context`)
+
+## ADDED Requirements
+
+### Requirement: Stateless JWT Authentication via OAuth2 Resource Server
+El sistema MUST implementar seguridad HTTP stateless utilizando Spring Security y `spring-boot-starter-oauth2-resource-server` con firma simétrica `HMAC-SHA256` (`NimbusJwtEncoder` y `NimbusJwtDecoder`).
+- Las rutas `/api/v1/public/**`, `/api/v1/auth/login`, `/actuator/health`, `/v3/api-docs/**` y `/swagger-ui/**` SHALL ser públicas (`permitAll()`).
+- Las rutas `/api/v1/admin/**` SHALL requerir un token JWT válido con rol `ADMIN` (`ROLE_ADMIN`).
+- La configuración CORS MUST parametrizar los orígenes permitidos mediante la propiedad `app.cors.allowed-origins`.
+
+#### Scenario: Acceso denegado a ruta administrativa sin token JWT
+- **WHEN** un cliente envía una petición a cualquier endpoint bajo `/api/v1/admin/**` sin header `Authorization: Bearer <token>`
+- **THEN** el servidor responde con `HTTP 401 Unauthorized`
+
+#### Scenario: Acceso denegado a ruta administrativa con rol insuficiente
+- **WHEN** un cliente envía una petición a `/api/v1/admin/**` con un JWT válido cuyo claim `role` es `MERCHANT`
+- **THEN** el servidor responde con `HTTP 403 Forbidden`
+
+### Requirement: Admin Login Endpoint with Extended POS TTL
+El sistema MUST exponer el endpoint público `POST /api/v1/auth/login` que recibe `{ "email": "...", "password": "..." }`, valida las credenciales contra la tabla `users` usando `BCryptPasswordEncoder` (verificando además `is_active = true`) y emite un JWT firmado con HMAC-SHA256.
+- El JWT emitido MUST incluir los claims:
+  - `sub`: UUID del usuario (`user.id`)
+  - `email`: email del usuario
+  - `role`: rol del usuario (`ADMIN` o `MERCHANT`)
+  - `store_id`: UUID de la tienda asociada (`user.defaultStoreId`, o el UUID de la tienda resuelta por `app.default-store-slug` si `defaultStoreId` fuera nulo)
+  - `iat` y `exp`: timestamps de emisión y expiración
+- El tiempo de vida (TTL) del token MUST ser configurable mediante `app.security.jwt.expiration` con un valor por defecto de **12 horas** (`PT12H` / `43200` segundos) para soportar turnos completos de caja POS sin desconexiones.
+- Ante email inexistente, contraseña incorrecta o usuario inactivo, el endpoint MUST responder con `HTTP 401 Unauthorized` y un cuerpo `ProblemDetail` (RFC 7807) en español con detalle genérico `"Credenciales inválidas"` sin revelar qué campo falló.
+
+#### Scenario: Login exitoso de usuario Admin
+- **WHEN** se envía `POST /api/v1/auth/login` con el email y password válidos del usuario Admin activo creado por el seeder
+- **THEN** el sistema responde `HTTP 200 OK` con el token JWT Bearer, tiempo de expiración e información básica del usuario, y el JWT contiene los claims `sub`, `email`, `role="ADMIN"` y `store_id` válido
+
+#### Scenario: Login fallido por contrasena incorrecta o usuario inexistente
+- **WHEN** se envía `POST /api/v1/auth/login` con una contraseña inválida o un email no registrado
+- **THEN** el sistema responde `HTTP 401 Unauthorized` con `Content-Type: application/problem+json` y mensaje `"Credenciales inválidas"`
+
+### Requirement: Transparent Tenant Resolution without Store Identifiers in URLs
+El sistema MUST resolver la tienda activa (`Store` / `store_id`) mediante un componente `StoreContextResolver` sin exponer `store_id` ni `slug` en los paths de las URLs:
+1. **Rutas públicas (`/api/v1/public/**`)**: `StoreContextResolver` SHALL leer el header HTTP opcional `X-Store-Slug`; si el header no está presente o está vacío, SHALL utilizar el valor de la propiedad `app.default-store-slug` (`las-mili-y-una`). Luego resuelve la entidad `Store` por `slug` (o lanza `ResourceNotFoundException` traducida a `HTTP 404 Not Found` si el slug no existe).
+2. **Rutas administrativas (`/api/v1/admin/**`)**: `StoreContextResolver` SHALL extraer el `store_id` (`UUID`) exclusivamente desde el claim `store_id` del `Jwt` presente en el `SecurityContext`, ignorando cualquier header `X-Store-Slug`.
+
+#### Scenario: Resolucion de tienda publica por defecto sin header X-Store-Slug
+- **WHEN** un cliente invoca un endpoint bajo `/api/v1/public/**` sin enviar el header `X-Store-Slug`
+- **THEN** `StoreContextResolver` resuelve automáticamente la tienda cuyo `slug` coincide con `app.default-store-slug` (`las-mili-y-una`)
+
+#### Scenario: Resolucion de tienda publica mediante header X-Store-Slug
+- **WHEN** un cliente invoca un endpoint bajo `/api/v1/public/**` enviando `X-Store-Slug: otra-tienda-inexistente`
+- **THEN** `StoreContextResolver` busca la tienda con slug `otra-tienda-inexistente` y, al no existir, el sistema responde `HTTP 404 Not Found` con `ProblemDetail` en español
+
+#### Scenario: Resolucion de tienda administrativa exclusivamente desde el claim del JWT
+- **WHEN** un administrador autenticado invoca un endpoint bajo `/api/v1/admin/**` enviando además un header `X-Store-Slug` arbitrario
+- **THEN** `StoreContextResolver` ignora el header y utiliza exclusivamente el `store_id` firmado dentro del JWT

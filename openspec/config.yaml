@@ -1,13 +1,11 @@
 schema: spec-driven
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+context: |
+  Monorepo: /backend in Java 21 + Spring Boot 4.1.x + Gradle Kotlin DSL (base package com.miliuna.api, modular monolith package-by-feature: common, auth, store, merchant, catalog, order, ledger, pos), /frontend in React.
+  Database: PostgreSQL 16 managed strictly via Flyway SQL migrations (src/main/resources/db/migration). Hibernate ddl-auto=validate and open-in-view=false.
+  Conventions: Database tables/columns and Java code in English. User-facing error messages in Spanish (ProblemDetail RFC 7807). Money fields use BigDecimal (NUMERIC(12,2)), IDs use UUID, timestamps use TIMESTAMPTZ mapped to Instant.
+  Testing: Integration tests strictly use Testcontainers (postgres:16-alpine) and spring-security-test (no H2).
+
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.

@@ -1,3 +1,72 @@
 spring:
   application:
-    name: api
+    name: las-miliuna-api
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/miliuna_db}
+    username: ${DB_USERNAME:miliuna_user}
+    password: ${DB_PASSWORD:miliuna_pass}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        format_sql: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+
+server:
+  port: ${PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+app:
+  default-store-slug: ${APP_DEFAULT_STORE_SLUG:las-mili-y-una}
+  default-store-name: ${APP_DEFAULT_STORE_NAME:Las Mili y Una}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+  security:
+    jwt:
+      secret: ${JWT_SECRET:las-mili-y-una-local-dev-jwt-secret-key-at-least-32-bytes-long-2026}
+      expiration: ${JWT_EXPIRATION:12h}
+      issuer: ${JWT_ISSUER:las-miliuna-api}
+  seeder:
+    enabled: ${APP_SEEDER_ENABLED:true}
+    admin-email: ${APP_ADMIN_EMAIL:admin@lasmiliyuna.com}
+    admin-password: ${APP_ADMIN_PASSWORD:AdminMili123!}
+    store-whatsapp-phone: ${APP_STORE_WHATSAPP_PHONE:5493510000000}
+  checkout:
+    reservation-ttl-minutes: ${APP_CHECKOUT_RESERVATION_TTL_MINUTES:15}
+    expiration-grace-seconds: ${APP_CHECKOUT_EXPIRATION_GRACE_SECONDS:120}
+    expiration-job-enabled: ${APP_CHECKOUT_EXPIRATION_JOB_ENABLED:true}
+    expiration-job-interval-ms: ${APP_CHECKOUT_EXPIRATION_JOB_INTERVAL_MS:60000}
+    frontend-base-url: ${APP_CHECKOUT_FRONTEND_BASE_URL:http://localhost:5173}
+    webhook-base-url: ${APP_CHECKOUT_WEBHOOK_BASE_URL:http://localhost:8080}
+  mercadopago:
+    base-url: ${MP_BASE_URL:https://api.mercadopago.com}
+    access-token: ${MP_ACCESS_TOKEN:TEST-00000000-0000-0000-0000-000000000000}
+    webhook-secret: ${MP_WEBHOOK_SECRET:local-dev-mp-webhook-secret-key-2026}
+    webhook-signature-verification-enabled: ${MP_WEBHOOK_SIGNATURE_VERIFICATION_ENABLED:true}
+    connect-timeout-ms: ${MP_CONNECT_TIMEOUT_MS:5000}
+    read-timeout-ms: ${MP_READ_TIMEOUT_MS:10000}
