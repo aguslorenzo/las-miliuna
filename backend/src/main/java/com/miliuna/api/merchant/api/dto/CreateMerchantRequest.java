@@ -25,6 +25,16 @@ public record CreateMerchantRequest(
 
         String notes,
 
+        String publicBio,
+
+        String coverImageUrl,
+
+        @Size(max = 120, message = "La localidad no puede superar los 120 caracteres")
+        String location,
+
+        @Size(max = 100, message = "El usuario de Instagram no puede superar los 100 caracteres")
+        String instagramHandle,
+
         @DecimalMin(value = "0.00", message = "El canon mensual debe ser mayor o igual a 0")
         BigDecimal monthlySpaceFee,
 

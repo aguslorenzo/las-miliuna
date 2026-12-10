@@ -56,6 +56,8 @@ app:
     admin-email: ${APP_ADMIN_EMAIL:admin@lasmiliyuna.com}
     admin-password: ${APP_ADMIN_PASSWORD:AdminMili123!}
     store-whatsapp-phone: ${APP_STORE_WHATSAPP_PHONE:5493510000000}
+  demo:
+    enabled: ${APP_DEMO_ENABLED:false}
   checkout:
     reservation-ttl-minutes: ${APP_CHECKOUT_RESERVATION_TTL_MINUTES:15}
     expiration-grace-seconds: ${APP_CHECKOUT_EXPIRATION_GRACE_SECONDS:120}
@@ -64,6 +66,7 @@ app:
     frontend-base-url: ${APP_CHECKOUT_FRONTEND_BASE_URL:http://localhost:5173}
     webhook-base-url: ${APP_CHECKOUT_WEBHOOK_BASE_URL:http://localhost:8080}
   mercadopago:
+    mode: ${MP_MODE:live}
     base-url: ${MP_BASE_URL:https://api.mercadopago.com}
     access-token: ${MP_ACCESS_TOKEN:TEST-00000000-0000-0000-0000-000000000000}
     webhook-secret: ${MP_WEBHOOK_SECRET:local-dev-mp-webhook-secret-key-2026}

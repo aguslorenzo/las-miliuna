@@ -27,5 +27,7 @@ public interface StoreMerchantRepository extends JpaRepository<StoreMerchant, UU
 
     boolean existsByStoreIdAndSkuPrefixIgnoreCase(UUID storeId, String skuPrefix);
 
+    Optional<StoreMerchant> findByStoreIdAndSkuPrefixIgnoreCase(UUID storeId, String skuPrefix);
+
     boolean existsByStoreIdAndSkuPrefixIgnoreCaseAndMerchantIdNot(UUID storeId, String skuPrefix, UUID merchantId);
 }

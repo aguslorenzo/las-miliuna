@@ -167,6 +167,41 @@ class AdminProductInventoryIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(2));
 
+        // 5b. Accent-insensitive search (unaccent): "ceramica" matches "Cerámica" (all 3 items)
+        mockMvc.perform(get("/api/v1/admin/products")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .param("merchantId", testMerchant.getId().toString())
+                        .param("q", "ceramica"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(3));
+
+        // 5c. Filter by stockSemaphore (RED / YELLOW / GREEN) and imageStatus
+        mockMvc.perform(get("/api/v1/admin/products")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .param("merchantId", testMerchant.getId().toString())
+                        .param("stockSemaphore", "RED"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].sku").value(skuPrefix + "-C1"));
+
+        mockMvc.perform(get("/api/v1/admin/products")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .param("merchantId", testMerchant.getId().toString())
+                        .param("stockSemaphore", "YELLOW")
+                        .param("imageStatus", "PENDING_APPROVAL"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].sku").value(skuPrefix + "-C2"));
+
+        mockMvc.perform(get("/api/v1/admin/products")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .param("merchantId", testMerchant.getId().toString())
+                        .param("stockSemaphore", "GREEN")
+                        .param("imageStatus", "NONE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].sku").value(skuPrefix + "-C3"));
+
         // 6. Soft delete product 3 -> sets isActive=false while keeping record in DB
         mockMvc.perform(delete("/api/v1/admin/products/" + product3Id)
                         .header("Authorization", "Bearer " + adminToken))

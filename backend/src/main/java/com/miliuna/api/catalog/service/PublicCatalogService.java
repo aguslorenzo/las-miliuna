@@ -208,11 +208,18 @@ public class PublicCatalogService {
 
         return activeStoreMerchants.stream()
                 .filter(sm -> merchantsById.containsKey(sm.getMerchantId()))
-                .map(sm -> new PublicMerchantResponse(
-                        sm.getMerchantId(),
-                        merchantsById.get(sm.getMerchantId()).getDisplayName(),
-                        sm.getSkuPrefix()
-                ))
+                .map(sm -> {
+                    Merchant merchant = merchantsById.get(sm.getMerchantId());
+                    return new PublicMerchantResponse(
+                            sm.getMerchantId(),
+                            merchant.getDisplayName(),
+                            sm.getSkuPrefix(),
+                            merchant.getPublicBio(),
+                            merchant.getCoverImageUrl(),
+                            merchant.getLocation(),
+                            merchant.getInstagramHandle()
+                    );
+                })
                 .sorted(Comparator.comparing(
                         m -> m.brandName() != null ? m.brandName().toLowerCase(Locale.ROOT) : ""
                 ))

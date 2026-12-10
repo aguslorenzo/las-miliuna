@@ -1,8 +1,11 @@
 package com.miliuna.api.catalog.domain;
 
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -19,6 +22,8 @@ public final class ProductSpecifications {
             UUID merchantId,
             UUID categoryId,
             Boolean isActive,
+            StockSemaphore stockSemaphore,
+            ImageStatus imageStatus,
             String q
     ) {
         return (root, query, cb) -> {
@@ -34,11 +39,24 @@ public final class ProductSpecifications {
             if (isActive != null) {
                 predicates.add(cb.equal(root.get("active"), isActive));
             }
+            if (stockSemaphore != null) {
+                switch (stockSemaphore) {
+                    case RED -> predicates.add(cb.lessThanOrEqualTo(root.get("stockAvailable"), 0));
+                    case YELLOW -> predicates.add(cb.and(
+                            cb.greaterThan(root.get("stockAvailable"), 0),
+                            cb.lessThanOrEqualTo(root.get("stockAvailable"), root.get("lowStockThreshold"))
+                    ));
+                    case GREEN -> predicates.add(cb.greaterThan(root.get("stockAvailable"), root.get("lowStockThreshold")));
+                }
+            }
+            if (imageStatus != null) {
+                predicates.add(cb.equal(root.get("imageStatus"), imageStatus));
+            }
             if (q != null && !q.isBlank()) {
-                String pattern = "%" + q.trim().toLowerCase(Locale.ROOT) + "%";
+                String pattern = "%" + normalizeSearchQuery(q) + "%";
                 predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("name")), pattern),
-                        cb.like(cb.lower(root.get("sku")), pattern)
+                        cb.like(unaccentLower(cb, root.get("name")), pattern),
+                        cb.like(unaccentLower(cb, root.get("sku")), pattern)
                 ));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
@@ -67,10 +85,10 @@ public final class ProductSpecifications {
                 predicates.add(cb.equal(root.get("categoryId"), categoryId));
             }
             if (q != null && !q.isBlank()) {
-                String pattern = "%" + q.trim().toLowerCase(Locale.ROOT) + "%";
+                String pattern = "%" + normalizeSearchQuery(q) + "%";
                 predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("name")), pattern),
-                        cb.like(cb.lower(root.get("sku")), pattern)
+                        cb.like(unaccentLower(cb, root.get("name")), pattern),
+                        cb.like(unaccentLower(cb, root.get("sku")), pattern)
                 ));
             }
             if (onlyInStock) {
@@ -99,13 +117,23 @@ public final class ProductSpecifications {
                 predicates.add(cb.equal(cb.upper(root.get("sku")), normalizedSku));
             }
             if (q != null && !q.isBlank()) {
-                String pattern = "%" + q.trim().toLowerCase(Locale.ROOT) + "%";
+                String pattern = "%" + normalizeSearchQuery(q) + "%";
                 predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("name")), pattern),
-                        cb.like(cb.lower(root.get("sku")), pattern)
+                        cb.like(unaccentLower(cb, root.get("name")), pattern),
+                        cb.like(unaccentLower(cb, root.get("sku")), pattern)
                 ));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    private static Expression<String> unaccentLower(CriteriaBuilder cb, Expression<String> expression) {
+        return cb.lower(cb.function("unaccent", String.class, expression));
+    }
+
+    private static String normalizeSearchQuery(String raw) {
+        String decomposed = Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "");
+        return decomposed.toLowerCase(Locale.ROOT);
     }
 }

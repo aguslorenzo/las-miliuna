@@ -6,6 +6,7 @@ import com.miliuna.api.common.exception.PaymentGatewayException;
 import com.miliuna.api.order.config.CheckoutProperties;
 import com.miliuna.api.order.config.MercadoPagoProperties;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 @Component
+@ConditionalOnProperty(prefix = "app.mercadopago", name = "mode", havingValue = "live", matchIfMissing = true)
 public class MercadoPagoRestClientAdapter implements PaymentGatewayPort {
 
     private static final DateTimeFormatter MP_DATE_FORMATTER =

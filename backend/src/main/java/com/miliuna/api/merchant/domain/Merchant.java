@@ -39,6 +39,18 @@ public class Merchant {
     @Column(name = "notes", columnDefinition = "text")
     private String notes;
 
+    @Column(name = "public_bio", columnDefinition = "text")
+    private String publicBio;
+
+    @Column(name = "cover_image_url", columnDefinition = "text")
+    private String coverImageUrl;
+
+    @Column(name = "location", length = 120)
+    private String location;
+
+    @Column(name = "instagram_handle", length = 100)
+    private String instagramHandle;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

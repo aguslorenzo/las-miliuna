@@ -55,6 +55,10 @@ public class AdminMerchantService {
         merchant.setContactPhone(trimToNull(request.contactPhone()));
         merchant.setContactEmail(trimToNull(request.contactEmail()));
         merchant.setNotes(trimToNull(request.notes()));
+        merchant.setPublicBio(trimToNull(request.publicBio()));
+        merchant.setCoverImageUrl(trimToNull(request.coverImageUrl()));
+        merchant.setLocation(trimToNull(request.location()));
+        merchant.setInstagramHandle(trimToNull(request.instagramHandle()));
         merchant = merchantRepository.save(merchant);
 
         StoreMerchant storeMerchant = new StoreMerchant();
@@ -128,6 +132,18 @@ public class AdminMerchantService {
         }
         if (request.notes() != null) {
             merchant.setNotes(trimToNull(request.notes()));
+        }
+        if (request.publicBio() != null) {
+            merchant.setPublicBio(trimToNull(request.publicBio()));
+        }
+        if (request.coverImageUrl() != null) {
+            merchant.setCoverImageUrl(trimToNull(request.coverImageUrl()));
+        }
+        if (request.location() != null) {
+            merchant.setLocation(trimToNull(request.location()));
+        }
+        if (request.instagramHandle() != null) {
+            merchant.setInstagramHandle(trimToNull(request.instagramHandle()));
         }
 
         if (request.skuPrefix() != null) {

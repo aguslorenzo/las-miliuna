@@ -1,203 +1,404 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { Navbar } from "../components/Navbar";
 import { Footer } from "../components/Footer";
 import { TopBanner } from "../components/TopBanner";
 import { ProductCard } from "../components/ProductCard";
 import { TrustBanner } from "../components/TrustBanner";
-import { CheckoutModal } from "../components/CheckoutModal.jsx";
 import { FilterDropdown } from "../components/FilterDropdown";
 import { SortDropdown } from "../components/SortDropdown";
+import {
+  getPublicCategories,
+  getPublicMerchants,
+  getPublicProducts,
+} from "../api/publicApi";
+import { useCart } from "../context/CartContext";
 
-// Productos de muestra
-const PRODUCTS = [
-  {
-    id: 1,
-    name: "Jarrón Artesanal",
-    vendor: "Cerámicas Ana",
-    category: "Cerámica & Mosaicos",
-    price: 45.0,
-    discount: false,
-    image:
-      "https://d22fxaf9t8d39k.cloudfront.net/f22d2110410615994cd2f86dab2e47ac54dc70bdac2b30ca8c86ca03550b8fa268793.jpg",
-    tag: "Más Vendido",
-  },
-  {
-    id: 2,
-    name: "Cojín Bordado",
-    vendor: "Tejidos Deco",
-    category: "Textiles Hogar",
-    price: 38.0,
-    discount: true,
-    image:
-      "https://images.unsplash.com/photo-1584100936595-c0654b55a2e2?auto=format&fit=crop&q=80&w=400",
-  },
-  {
-    id: 3,
-    name: "Vela Aromática",
-    vendor: "Velas Luz",
-    category: "Velas & Aromaterapia",
-    price: 24.0,
-    discount: false,
-    image:
-      "https://images.unsplash.com/photo-1603006905003-be475563bc59?auto=format&fit=crop&q=80&w=400",
-    tag: "Nuevo",
-  },
-  {
-    id: 4,
-    name: "Taza Cerámica Rústica",
-    vendor: "Cerámicas Ana",
-    category: "Cerámica & Mosaicos",
-    price: 25.0,
-    discount: true,
-    image:
-      "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&q=80&w=400",
-  },
-  {
-    id: 5,
-    name: "Set Jabones Naturales",
-    vendor: "Jabones Mara",
-    category: "Cosmética Natural",
-    price: 18.0,
-    discount: false,
-    image:
-      "https://images.unsplash.com/photo-1607006344380-b6775a0824a7?auto=format&fit=crop&q=80&w=400",
-  },
-  {
-    id: 6,
-    name: "Cartuchera de Cuero",
-    vendor: "Cueros León",
-    category: "Marroquinería",
-    price: 29.0,
-    discount: false,
-    image:
-      "https://images.unsplash.com/photo-1512496015851-a90fb38ba796?auto=format&fit=crop&q=80&w=400",
-  },
-];
+const PAGE_SIZE = 12;
 
 export function Catalog() {
-  const [isCartOpen, setIsCartOpen] = useState(false);
-  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { addItem, catalogRefreshKey } = useCart();
 
-  // Estados compartidos para filtros y orden
-  const [selectedCategory, setSelectedCategory] = useState("all");
-  const [onlyDiscount, setOnlyDiscount] = useState(false);
-  const [sortOrder, setSortOrder] = useState("");
+  const [categories, setCategories] = useState([]);
+  const [merchants, setMerchants] = useState([]);
+  const [productsPage, setProductsPage] = useState({
+    content: [],
+    number: 0,
+    totalPages: 0,
+    totalElements: 0,
+  });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  // items del carrito y funciones de carrito...
-  const [cartItems, setCartItems] = useState([/* ... */]);
+  const categorySlug = searchParams.get("categorySlug") || "";
+  const q = searchParams.get("q") || "";
+  const onlyInStock = searchParams.get("onlyInStock") === "true";
+  const sort = searchParams.get("sort") || "createdAt,desc";
+  const page = Math.max(0, Number.parseInt(searchParams.get("page") || "0", 10) || 0);
 
-  const handleAddToCart = (item) => {
-    setCartItems(prev => {
-      const exists = prev.find(i => i.id === item.id);
-      if (exists) {
-        return prev.map(i => i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i);
+  const merchantIdsParam = searchParams.get("merchantIds") || "";
+  const selectedMerchantIds = useMemo(
+    () =>
+      merchantIdsParam
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    [merchantIdsParam],
+  );
+
+  // Load filter metadata once
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([
+      getPublicCategories(controller.signal),
+      getPublicMerchants(controller.signal),
+    ])
+      .then(([cats, merchs]) => {
+        setCategories(Array.isArray(cats) ? cats : []);
+        setMerchants(Array.isArray(merchs) ? merchs : []);
+      })
+      .catch(() => {
+        // Non-blocking: catalog products still load
+      });
+
+    return () => controller.abort();
+  }, []);
+
+  // Load products whenever URL filters or catalogRefreshKey change
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+
+    getPublicProducts(
+      {
+        categorySlug: categorySlug || undefined,
+        merchantIds: selectedMerchantIds,
+        q: q || undefined,
+        onlyInStock,
+        sort,
+        page,
+        size: PAGE_SIZE,
+      },
+      controller.signal,
+    )
+      .then((data) => {
+        setProductsPage({
+          content: Array.isArray(data?.content) ? data.content : [],
+          number: data?.number ?? page,
+          totalPages: data?.totalPages ?? 0,
+          totalElements: data?.totalElements ?? 0,
+        });
+      })
+      .catch((err) => {
+        if (err.name !== "AbortError") {
+          setError(err.detail || "No pudimos cargar el catálogo.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [categorySlug, selectedMerchantIds, q, onlyInStock, sort, page, catalogRefreshKey]);
+
+  const updateParams = (updater) => {
+    const next = new URLSearchParams(searchParams);
+    updater(next);
+    setSearchParams(next);
+  };
+
+  const handleSelectCategorySlug = (slug) => {
+    updateParams((next) => {
+      if (slug) {
+        next.set("categorySlug", slug);
+      } else {
+        next.delete("categorySlug");
       }
-      return [...prev, { ...item, quantity: 1 }];
+      next.delete("page");
     });
   };
 
-  const updateQuantity = (id, delta) => {
-    setCartItems((prev) =>
-      prev.map((item) => {
-        if (item.id === id) {
-          const newQty = item.quantity + delta;
-          return newQty > 0 ? { ...item, quantity: newQty } : item;
-        }
-        return item;
-      }),
-    );
+  const handleToggleMerchantId = (merchantId) => {
+    updateParams((next) => {
+      const set = new Set(selectedMerchantIds);
+      if (set.has(merchantId)) {
+        set.delete(merchantId);
+      } else {
+        set.add(merchantId);
+      }
+      const joined = Array.from(set).join(",");
+      if (joined) {
+        next.set("merchantIds", joined);
+      } else {
+        next.delete("merchantIds");
+      }
+      next.delete("page");
+    });
   };
 
-  const removeItem = (id) => {
-    setCartItems((prev) => prev.filter((item) => item.id !== id));
+  const handleToggleOnlyInStock = (checked) => {
+    updateParams((next) => {
+      if (checked) {
+        next.set("onlyInStock", "true");
+      } else {
+        next.delete("onlyInStock");
+      }
+      next.delete("page");
+    });
   };
 
-  const subtotal = cartItems.reduce((acc, item) => acc + item.price * item.quantity, 0);
-  const shipping = cartItems.length > 0 ? 8.0 : 0;
-  const total = subtotal + shipping;
+  const handleSortChange = (nextSort) => {
+    updateParams((next) => {
+      if (nextSort && nextSort !== "createdAt,desc") {
+        next.set("sort", nextSort);
+      } else {
+        next.delete("sort");
+      }
+      next.delete("page");
+    });
+  };
+
+  const handlePageChange = (nextPage) => {
+    updateParams((next) => {
+      if (nextPage > 0) {
+        next.set("page", String(nextPage));
+      } else {
+        next.delete("page");
+      }
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleClearFilters = () => {
+    setSearchParams(new URLSearchParams());
+  };
+
+  const activeCategoryName = categories.find(
+    (c) => c.slug === categorySlug,
+  )?.name;
+  const hasAnyFilter =
+    Boolean(categorySlug) ||
+    selectedMerchantIds.length > 0 ||
+    Boolean(q) ||
+    onlyInStock;
 
   return (
     <div className="min-h-screen flex flex-col bg-neutral-100/30 font-sans relative overflow-x-hidden">
       <TopBanner />
-      <Navbar onOpenCart={() => setIsCartOpen(true)} />
+      <Navbar />
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-8">
-        
         {/* BARRA MÓVIL */}
         <div className="lg:hidden flex items-center justify-between mb-6 pb-4 border-b border-neutral-100">
-          <h1 className="font-heading text-xl font-bold text-neutral-600">Catálogo</h1>
+          <h1 className="font-heading text-xl font-bold text-neutral-600">
+            Catálogo
+          </h1>
           <div className="flex items-center gap-3">
-            <FilterDropdown 
-              selectedCategory={selectedCategory} 
-              setSelectedCategory={setSelectedCategory}
-              onlyDiscount={onlyDiscount}
-              setOnlyDiscount={setOnlyDiscount}
+            <FilterDropdown
+              categories={categories}
+              merchants={merchants}
+              selectedCategorySlug={categorySlug}
+              onSelectCategorySlug={handleSelectCategorySlug}
+              selectedMerchantIds={selectedMerchantIds}
+              onToggleMerchantId={handleToggleMerchantId}
+              onlyInStock={onlyInStock}
+              onToggleOnlyInStock={handleToggleOnlyInStock}
+              onClearFilters={handleClearFilters}
             />
-            <SortDropdown 
-              sortOrder={sortOrder} 
-              setSortOrder={setSortOrder} 
-            />
+            <SortDropdown sortOrder={sort} setSortOrder={handleSortChange} />
           </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           <section className="lg:col-span-12">
-            
             {/* BARRA DESKTOP */}
             <div className="hidden lg:flex items-center justify-between mb-6">
-              <h1 className="font-heading text-2xl font-bold text-neutral-600 tracking-tight">
-                Catálogo de Productos
-              </h1>
-              
+              <div>
+                <h1 className="font-heading text-2xl font-bold text-neutral-600 tracking-tight">
+                  Catálogo de Productos
+                </h1>
+                {!loading && !error && (
+                  <p className="text-xs text-neutral-400 mt-0.5">
+                    {productsPage.totalElements}{" "}
+                    {productsPage.totalElements === 1
+                      ? "producto encontrado"
+                      : "productos encontrados"}
+                  </p>
+                )}
+              </div>
+
               <div className="flex items-center gap-3">
-                <FilterDropdown 
-                  selectedCategory={selectedCategory} 
-                  setSelectedCategory={setSelectedCategory}
-                  onlyDiscount={onlyDiscount}
-                  setOnlyDiscount={setOnlyDiscount}
+                <FilterDropdown
+                  categories={categories}
+                  merchants={merchants}
+                  selectedCategorySlug={categorySlug}
+                  onSelectCategorySlug={handleSelectCategorySlug}
+                  selectedMerchantIds={selectedMerchantIds}
+                  onToggleMerchantId={handleToggleMerchantId}
+                  onlyInStock={onlyInStock}
+                  onToggleOnlyInStock={handleToggleOnlyInStock}
+                  onClearFilters={handleClearFilters}
                 />
-                <SortDropdown 
-                  sortOrder={sortOrder} 
-                  setSortOrder={setSortOrder} 
-                />
+                <SortDropdown sortOrder={sort} setSortOrder={handleSortChange} />
               </div>
             </div>
 
+            {/* CHIPS DE FILTROS ACTIVOS */}
+            {hasAnyFilter && (
+              <div className="flex flex-wrap items-center gap-2 mb-6">
+                {q && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateParams((next) => {
+                        next.delete("q");
+                        next.delete("page");
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-neutral-200 text-xs text-neutral-600 hover:border-primary-300 cursor-pointer"
+                  >
+                    Búsqueda: "{q}"
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+                {categorySlug && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectCategorySlug("")}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-50 border border-primary-200 text-xs text-primary-700 font-medium cursor-pointer"
+                  >
+                    {activeCategoryName || categorySlug}
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+                {selectedMerchantIds.map((id) => {
+                  const m = merchants.find((item) => item.merchantId === id);
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => handleToggleMerchantId(id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-purple-100 border border-neutral-200 text-xs text-neutral-700 font-medium cursor-pointer"
+                    >
+                      {m?.brandName || "Emprendedor"}
+                      <X className="w-3 h-3" />
+                    </button>
+                  );
+                })}
+                {onlyInStock && (
+                  <button
+                    type="button"
+                    onClick={() => handleToggleOnlyInStock(false)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-neutral-200 text-xs text-neutral-600 cursor-pointer"
+                  >
+                    Solo con stock
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleClearFilters}
+                  className="text-xs font-semibold text-primary-500 hover:underline ml-1 cursor-pointer"
+                >
+                  Limpiar filtros
+                </button>
+              </div>
+            )}
+
+            {/* ESTADOS DE CARGA / ERROR / VACÍO */}
+            {loading && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                  <div
+                    key={n}
+                    className="h-80 rounded-2xl bg-white border border-neutral-100 animate-pulse"
+                  />
+                ))}
+              </div>
+            )}
+
+            {!loading && error && (
+              <div className="bg-white border border-red-100 rounded-2xl p-8 text-center space-y-2">
+                <p className="font-heading text-sm font-bold text-neutral-700">
+                  No pudimos cargar el catálogo
+                </p>
+                <p className="text-xs text-neutral-500">{error}</p>
+              </div>
+            )}
+
+            {!loading && !error && productsPage.content.length === 0 && (
+              <div className="bg-white border border-neutral-100 rounded-2xl p-10 text-center space-y-3">
+                <p className="font-heading text-base font-bold text-neutral-700">
+                  No encontramos productos con esos filtros
+                </p>
+                <p className="text-xs text-neutral-400">
+                  Probá limpiar algún filtro o buscar con otro término.
+                </p>
+                {hasAnyFilter && (
+                  <button
+                    type="button"
+                    onClick={handleClearFilters}
+                    className="px-4 py-2 rounded-xl bg-primary-400 hover:bg-primary-500 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Ver todos los productos
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* GRILLA DE PRODUCTOS */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {PRODUCTS.map((product) => (
-                <ProductCard
-                  key={product.id}
-                  product={product}
-                  onAddToCart={(item) => {
-                    handleAddToCart(item);
-                    setIsCartOpen(true);
-                  }}
-                />
-              ))}
-            </div>
+            {!loading && !error && productsPage.content.length > 0 && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                  {productsPage.content.map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      onAddToCart={(item) => addItem(item)}
+                    />
+                  ))}
+                </div>
+
+                {/* PAGINACIÓN */}
+                {productsPage.totalPages > 1 && (
+                  <div className="mt-10 flex items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      disabled={productsPage.number <= 0}
+                      onClick={() => handlePageChange(productsPage.number - 1)}
+                      className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-white border border-neutral-200 text-xs font-semibold text-neutral-600 hover:border-primary-300 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      Anterior
+                    </button>
+                    <span className="text-xs font-semibold text-neutral-500">
+                      Página {productsPage.number + 1} de{" "}
+                      {productsPage.totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={productsPage.number + 1 >= productsPage.totalPages}
+                      onClick={() => handlePageChange(productsPage.number + 1)}
+                      className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-white border border-neutral-200 text-xs font-semibold text-neutral-600 hover:border-primary-300 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      Siguiente
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
           </section>
         </div>
       </main>
 
-      {/* CARRITO Y MODALES (Sin cambios) */}
-      {isCartOpen && (
-        <div onClick={() => setIsCartOpen(false)} className="fixed inset-0 bg-neutral-600/20 backdrop-blur-[2px] z-40 transition-opacity" />
-      )}
-
-      <aside className={`fixed top-0 right-0 z-50 h-full w-full sm:w-95 bg-white shadow-2xl border-l border-neutral-100 flex flex-col justify-between transform transition-transform duration-300 ease-in-out ${isCartOpen ? "translate-x-0" : "translate-x-full"}`}>
-        {/* Contenido del carrito tal cual lo tenías */}
-      </aside>
-
       <TrustBanner />
       <Footer />
-      <CheckoutModal
-        isOpen={isCheckoutOpen}
-        onClose={() => setIsCheckoutOpen(false)}
-        cartItems={cartItems}
-        onUpdateQuantity={updateQuantity}
-        onRemoveItem={removeItem}
-      />
     </div>
   );
 }

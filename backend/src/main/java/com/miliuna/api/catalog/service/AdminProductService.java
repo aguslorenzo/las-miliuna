@@ -12,6 +12,7 @@ import com.miliuna.api.catalog.domain.ImageStatus;
 import com.miliuna.api.catalog.domain.Product;
 import com.miliuna.api.catalog.domain.ProductRepository;
 import com.miliuna.api.catalog.domain.ProductSpecifications;
+import com.miliuna.api.catalog.domain.StockSemaphore;
 import com.miliuna.api.common.context.StoreContextResolver;
 import com.miliuna.api.common.exception.BusinessConflictException;
 import com.miliuna.api.common.exception.ResourceNotFoundException;
@@ -126,12 +127,22 @@ public class AdminProductService {
             UUID merchantId,
             UUID categoryId,
             Boolean isActive,
+            StockSemaphore stockSemaphore,
+            ImageStatus imageStatus,
             String q,
             Pageable pageable
     ) {
         UUID storeId = storeContextResolver.resolveAdminStoreId();
         Page<Product> page = productRepository.findAll(
-                ProductSpecifications.forAdminFilter(storeId, merchantId, categoryId, isActive, q),
+                ProductSpecifications.forAdminFilter(
+                        storeId,
+                        merchantId,
+                        categoryId,
+                        isActive,
+                        stockSemaphore,
+                        imageStatus,
+                        q
+                ),
                 pageable
         );
 

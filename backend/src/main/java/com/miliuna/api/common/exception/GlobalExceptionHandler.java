@@ -13,6 +13,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.net.URI;
 import java.time.Instant;
@@ -39,6 +40,17 @@ public class GlobalExceptionHandler {
                 HttpStatus.NOT_FOUND,
                 "Recurso no encontrado",
                 ex.getMessage(),
+                "RESOURCE_NOT_FOUND",
+                request
+        );
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ProblemDetail handleNoResourceFound(NoResourceFoundException ex, HttpServletRequest request) {
+        return buildProblemDetail(
+                HttpStatus.NOT_FOUND,
+                "Recurso no encontrado",
+                "El recurso solicitado no existe.",
                 "RESOURCE_NOT_FOUND",
                 request
         );

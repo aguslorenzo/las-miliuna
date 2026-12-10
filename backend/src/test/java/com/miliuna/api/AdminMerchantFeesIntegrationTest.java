@@ -80,11 +80,11 @@ class AdminMerchantFeesIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void shouldClampFebruaryEndOfMonthDueDayIncludeHistoricalInactiveMerchantAndComputeStatuses() throws Exception {
-        Merchant paidMerchant = createStoreMerchant(defaultStore.getId(), "Feb Pagado", "25000.00", 31, true);
-        Merchant overdueMerchant = createStoreMerchant(defaultStore.getId(), "Feb Vencido", "20000.00", 31, true);
-        Merchant futurePendingMerchant = createStoreMerchant(defaultStore.getId(), "Futuro Pendiente", "15000.00", 15, true);
-        Merchant zeroRentMerchant = createStoreMerchant(defaultStore.getId(), "Sin Alquiler", "0.00", 10, true);
-        Merchant inactivePaidMerchant = createStoreMerchant(defaultStore.getId(), "Inactivo Historico", "30000.00", 10, false);
+        Merchant paidMerchant = createStoreMerchant(defaultStore.getId(), "Feb Pagado", "25000.00", 31, true, "+54 9 2494-112233");
+        Merchant overdueMerchant = createStoreMerchant(defaultStore.getId(), "Feb Vencido", "20000.00", 31, true, null);
+        Merchant futurePendingMerchant = createStoreMerchant(defaultStore.getId(), "Futuro Pendiente", "15000.00", 15, true, "2494998877");
+        Merchant zeroRentMerchant = createStoreMerchant(defaultStore.getId(), "Sin Alquiler", "0.00", 10, true, null);
+        Merchant inactivePaidMerchant = createStoreMerchant(defaultStore.getId(), "Inactivo Historico", "30000.00", 10, false, null);
 
         // Pay February 2026 for paidMerchant and inactivePaidMerchant
         saveFeePayment(defaultStore.getId(), paidMerchant.getId(), "2026-02", "25000.00", FeePaymentMethod.TRANSFER_QR);
@@ -100,12 +100,14 @@ class AdminMerchantFeesIntegrationTest extends AbstractIntegrationTest {
 
         JsonNode paidNode = findByMerchantId(febList, paidMerchant.getId());
         assertThat(paidNode).isNotNull();
+        assertThat(paidNode.get("contactPhone").asText()).isEqualTo("+54 9 2494-112233");
         assertThat(paidNode.get("dueDate").asText()).isEqualTo("2026-02-28");
         assertThat(paidNode.get("status").asText()).isEqualTo("PAID");
         assertThat(new BigDecimal(paidNode.get("paidAmount").asText())).isEqualByComparingTo("25000.00");
 
         JsonNode overdueNode = findByMerchantId(febList, overdueMerchant.getId());
         assertThat(overdueNode).isNotNull();
+        assertThat(overdueNode.get("contactPhone").isNull()).isTrue();
         assertThat(overdueNode.get("dueDate").asText()).isEqualTo("2026-02-28");
         assertThat(overdueNode.get("status").asText()).isEqualTo("OVERDUE");
 
@@ -133,7 +135,7 @@ class AdminMerchantFeesIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void shouldRegisterIndependentFeePaymentWithoutTouchingLedgerAndRejectDuplicate409() throws Exception {
-        Merchant merchant = createStoreMerchant(defaultStore.getId(), "Marca Cuota", "25000.00", 10, true);
+        Merchant merchant = createStoreMerchant(defaultStore.getId(), "Marca Cuota", "25000.00", 10, true, null);
         long ledgerCountBefore = ledgerRepository.findByStoreIdAndMerchantIdOrderByCreatedAtDesc(
                 defaultStore.getId(),
                 merchant.getId()
@@ -173,10 +175,11 @@ class AdminMerchantFeesIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isConflict());
     }
 
-    private Merchant createStoreMerchant(UUID storeId, String name, String monthlyRent, Integer dueDay, boolean active) {
+    private Merchant createStoreMerchant(UUID storeId, String name, String monthlyRent, Integer dueDay, boolean active, String contactPhone) {
         String prefix = "F" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
         Merchant m = new Merchant();
         m.setDisplayName(name + " " + prefix);
+        m.setContactPhone(contactPhone);
         m = merchantRepository.saveAndFlush(m);
 
         StoreMerchant sm = new StoreMerchant();

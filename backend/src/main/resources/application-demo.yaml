@@ -1,0 +1,5 @@
+app:
+  demo:
+    enabled: true
+  mercadopago:
+    mode: demo

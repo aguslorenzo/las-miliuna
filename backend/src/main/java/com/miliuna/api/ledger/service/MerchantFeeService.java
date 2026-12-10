@@ -83,8 +83,8 @@ public class MerchantFeeService {
                 .map(StoreMerchant::getMerchantId)
                 .collect(Collectors.toSet());
 
-        Map<UUID, String> displayNameById = merchantRepository.findAllById(merchantIds).stream()
-                .collect(Collectors.toMap(Merchant::getId, Merchant::getDisplayName));
+        Map<UUID, Merchant> merchantById = merchantRepository.findAllById(merchantIds).stream()
+                .collect(Collectors.toMap(Merchant::getId, m -> m));
 
         List<MerchantFeeStatusResponse> responses = new ArrayList<>(includedMerchants.size());
         for (StoreMerchant sm : includedMerchants) {
@@ -105,10 +105,15 @@ public class MerchantFeeService {
             BigDecimal expectedAmount = (sm.getMonthlyRentAmount() != null ? sm.getMonthlyRentAmount() : BigDecimal.ZERO)
                     .setScale(2, RoundingMode.HALF_UP);
 
+            Merchant merchant = merchantById.get(sm.getMerchantId());
+            String displayName = merchant != null ? merchant.getDisplayName() : "Emprendedor";
+            String contactPhone = merchant != null ? merchant.getContactPhone() : null;
+
             responses.add(new MerchantFeeStatusResponse(
                     sm.getMerchantId(),
-                    displayNameById.getOrDefault(sm.getMerchantId(), "Emprendedor"),
+                    displayName,
                     sm.getSkuPrefix(),
+                    contactPhone,
                     sm.isActive(),
                     billingPeriod,
                     expectedAmount,

@@ -12,6 +12,7 @@ public record MerchantFeeStatusResponse(
         UUID merchantId,
         String merchantDisplayName,
         String skuPrefix,
+        String contactPhone,
         boolean isActive,
         String billingPeriod,
         BigDecimal expectedAmount,

@@ -70,6 +70,13 @@ class PublicCatalogIntegrationTest extends AbstractIntegrationTest {
 
         Merchant m1 = new Merchant();
         m1.setDisplayName("Alfa Cerámica");
+        m1.setContactPhone("2494000001");
+        m1.setContactEmail("alfa@privado.com");
+        m1.setNotes("Nota interna confidencial");
+        m1.setPublicBio("Piezas de cerámica modeladas a mano en Tandil.");
+        m1.setCoverImageUrl("https://cdn.example.com/alfa-cover.jpg");
+        m1.setLocation("Tandil, Bs. As.");
+        m1.setInstagramHandle("@alfaceramica");
         this.merchant1 = merchantRepository.saveAndFlush(m1);
 
         StoreMerchant sm1 = new StoreMerchant();
@@ -197,6 +204,57 @@ class PublicCatalogIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].brandName").value("Alfa Cerámica"))
-                .andExpect(jsonPath("$[1].brandName").value("Beta Velas"));
+                .andExpect(jsonPath("$[0].publicBio").value("Piezas de cerámica modeladas a mano en Tandil."))
+                .andExpect(jsonPath("$[0].coverImageUrl").value("https://cdn.example.com/alfa-cover.jpg"))
+                .andExpect(jsonPath("$[0].location").value("Tandil, Bs. As."))
+                .andExpect(jsonPath("$[0].instagramHandle").value("@alfaceramica"))
+                .andExpect(jsonPath("$[0].notes").doesNotExist())
+                .andExpect(jsonPath("$[0].contactPhone").doesNotExist())
+                .andExpect(jsonPath("$[0].contactEmail").doesNotExist())
+                .andExpect(jsonPath("$[1].brandName").value("Beta Velas"))
+                .andExpect(jsonPath("$[1].publicBio").value(nullValue()));
+    }
+
+    @Test
+    void shouldMatchProductsRegardlessOfAccentsInPublicSearch() throws Exception {
+        Product accented = new Product();
+        accented.setStoreId(publicStore.getId());
+        accented.setMerchantId(merchant1.getId());
+        accented.setCategoryId(catCeramica.getId());
+        accented.setSku("ALF-CER1");
+        accented.setName("Taza Cerámica Artesanal");
+        accented.setUnitPrice(new BigDecimal("11000.00"));
+        accented.setStockAvailable(4);
+        accented.setChannelVisibility(ChannelVisibility.BOTH);
+        accented.setImageStatus(ImageStatus.NONE);
+        accented.setActive(true);
+        productRepository.saveAndFlush(accented);
+
+        Product plain = new Product();
+        plain.setStoreId(publicStore.getId());
+        plain.setMerchantId(merchant2.getId());
+        plain.setCategoryId(catCeramica.getId());
+        plain.setSku("BET-CER2");
+        plain.setName("Mate ceramica pintado");
+        plain.setUnitPrice(new BigDecimal("9500.00"));
+        plain.setStockAvailable(2);
+        plain.setChannelVisibility(ChannelVisibility.BOTH);
+        plain.setImageStatus(ImageStatus.NONE);
+        plain.setActive(true);
+        productRepository.saveAndFlush(plain);
+
+        // Searching without accent matches accented and plain names
+        mockMvc.perform(get("/api/v1/public/catalog/products")
+                        .header("X-Store-Slug", publicStore.getSlug())
+                        .param("q", "ceramica"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(2));
+
+        // Searching with accent matches accented and plain names
+        mockMvc.perform(get("/api/v1/public/catalog/products")
+                        .header("X-Store-Slug", publicStore.getSlug())
+                        .param("q", "Cerámica"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(2));
     }
 }

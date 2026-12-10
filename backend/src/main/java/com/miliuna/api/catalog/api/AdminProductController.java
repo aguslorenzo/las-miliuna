@@ -4,6 +4,8 @@ import com.miliuna.api.catalog.api.dto.AdminProductResponse;
 import com.miliuna.api.catalog.api.dto.BatchUpdateProductsRequest;
 import com.miliuna.api.catalog.api.dto.CreateProductRequest;
 import com.miliuna.api.catalog.api.dto.UpdateProductRequest;
+import com.miliuna.api.catalog.domain.ImageStatus;
+import com.miliuna.api.catalog.domain.StockSemaphore;
 import com.miliuna.api.catalog.service.AdminProductService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -52,10 +54,20 @@ public class AdminProductController {
             @RequestParam(required = false) UUID merchantId,
             @RequestParam(required = false) UUID categoryId,
             @RequestParam(required = false) Boolean isActive,
+            @RequestParam(required = false) StockSemaphore stockSemaphore,
+            @RequestParam(required = false) ImageStatus imageStatus,
             @RequestParam(required = false) String q,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable
     ) {
-        return ResponseEntity.ok(adminProductService.listProducts(merchantId, categoryId, isActive, q, pageable));
+        return ResponseEntity.ok(adminProductService.listProducts(
+                merchantId,
+                categoryId,
+                isActive,
+                stockSemaphore,
+                imageStatus,
+                q,
+                pageable
+        ));
     }
 
     @GetMapping("/{productId}")
