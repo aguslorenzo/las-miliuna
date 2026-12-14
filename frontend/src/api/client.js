@@ -1,8 +1,10 @@
 const DEFAULT_API_BASE_URL = "http://localhost:8080";
 const AUTH_TOKEN_STORAGE_KEY = "miliuna_admin_token";
 
+const RAW_API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").trim();
+
 export const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL
+  RAW_API_BASE_URL || DEFAULT_API_BASE_URL
 ).replace(/\/+$/, "");
 
 let unauthorizedHandler = null;

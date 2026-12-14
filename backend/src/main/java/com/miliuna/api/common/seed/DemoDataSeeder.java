@@ -71,6 +71,7 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final MerchantFeePaymentRepository feePaymentRepository;
     private final UserRepository userRepository;
     private final String defaultStoreSlug;
+    private final String adminEmail;
 
     public DemoDataSeeder(
             StoreRepository storeRepository,
@@ -84,7 +85,8 @@ public class DemoDataSeeder implements ApplicationRunner {
             MerchantLedgerEntryRepository ledgerRepository,
             MerchantFeePaymentRepository feePaymentRepository,
             UserRepository userRepository,
-            @Value("${app.default-store-slug:las-mili-y-una}") String defaultStoreSlug
+            @Value("${app.default-store-slug:las-mili-y-una}") String defaultStoreSlug,
+            @Value("${app.seeder.admin-email:admin@lasmiliyuna.com}") String adminEmail
     ) {
         this.storeRepository = storeRepository;
         this.categoryRepository = categoryRepository;
@@ -98,6 +100,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         this.feePaymentRepository = feePaymentRepository;
         this.userRepository = userRepository;
         this.defaultStoreSlug = defaultStoreSlug;
+        this.adminEmail = adminEmail;
     }
 
     @Override
@@ -114,7 +117,8 @@ public class DemoDataSeeder implements ApplicationRunner {
             return;
         }
         UUID storeId = store.getId();
-        UUID adminUserId = userRepository.findByEmailIgnoreCase("admin@lasmiliyuna.com")
+        String resolvedAdminEmail = adminEmail == null ? "admin@lasmiliyuna.com" : adminEmail.trim().toLowerCase();
+        UUID adminUserId = userRepository.findByEmailIgnoreCase(resolvedAdminEmail)
                 .map(User::getId)
                 .orElse(null);
 

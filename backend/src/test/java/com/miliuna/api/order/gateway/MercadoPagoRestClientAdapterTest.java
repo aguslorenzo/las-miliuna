@@ -40,7 +40,7 @@ class MercadoPagoRestClientAdapterTest {
         mpProperties.setAccessToken("TEST-ACCESS-TOKEN-123");
 
         CheckoutProperties checkoutProperties = new CheckoutProperties();
-        checkoutProperties.setFrontendBaseUrl("https://lasmiliyuna.vercel.app");
+        checkoutProperties.setFrontendBaseUrl("https://lasmiliyuna.pages.dev");
         checkoutProperties.setWebhookBaseUrl("https://api.lasmiliyuna.com");
 
         RestClient.Builder builder = RestClient.builder().baseUrl(mpProperties.getBaseUrl());
@@ -69,7 +69,7 @@ class MercadoPagoRestClientAdapterTest {
                 ))
         );
 
-        String expectedReturnUrl = "https://lasmiliyuna.vercel.app/checkout/return?orderNumber=WEB-20261130-ABCD&token=sec-token-1234567890";
+        String expectedReturnUrl = "https://lasmiliyuna.pages.dev/checkout/return?orderNumber=WEB-20261130-ABCD&token=sec-token-1234567890";
 
         mockServer.expect(requestTo("https://api.mercadopago.com/checkout/preferences"))
                 .andExpect(method(HttpMethod.POST))

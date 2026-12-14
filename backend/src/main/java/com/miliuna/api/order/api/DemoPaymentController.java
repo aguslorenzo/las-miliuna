@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,6 +27,7 @@ import java.util.Locale;
 
 @RestController
 @RequestMapping("/api/v1/public/demo/orders")
+@Profile("demo")
 @ConditionalOnProperty(prefix = "app.mercadopago", name = "mode", havingValue = "demo")
 @Tag(name = "Demo Payment Simulator", description = "Simulador de pago exclusivo para el entorno demo local")
 public class DemoPaymentController {

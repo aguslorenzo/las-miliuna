@@ -2,11 +2,13 @@ package com.miliuna.api.order.gateway;
 
 import com.miliuna.api.order.config.CheckoutProperties;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 
 @Component
+@Profile("demo")
 @ConditionalOnProperty(prefix = "app.mercadopago", name = "mode", havingValue = "demo")
 public class DemoPaymentGatewayAdapter implements PaymentGatewayPort {
 
