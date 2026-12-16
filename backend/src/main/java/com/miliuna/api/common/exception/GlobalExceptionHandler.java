@@ -78,6 +78,17 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(MediaStorageNotConfiguredException.class)
+    public ProblemDetail handleMediaStorageNotConfigured(MediaStorageNotConfiguredException ex, HttpServletRequest request) {
+        return buildProblemDetail(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Servicio de imágenes no disponible",
+                ex.getMessage(),
+                "MEDIA_STORAGE_NOT_CONFIGURED",
+                request
+        );
+    }
+
     @ExceptionHandler(WebhookAuthenticationException.class)
     public ProblemDetail handleWebhookAuthenticationException(WebhookAuthenticationException ex, HttpServletRequest request) {
         return buildProblemDetail(

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { X, Loader2, AlertCircle, Lock, Globe, ImageOff } from "lucide-react";
+import { X, Loader2, AlertCircle, Lock, Globe } from "lucide-react";
 import { createAdminMerchant, updateAdminMerchant } from "../../api/adminApi";
+import { uploadImageToCloudinary } from "../../api/cloudinaryUpload";
+import { ImageUploadField } from "./ImageUploadField";
 
 function buildInitialForm(merchant) {
   if (merchant) {
@@ -42,23 +44,48 @@ function buildInitialForm(merchant) {
 export function MerchantFormModal({ open, merchant, onClose, onSaved }) {
   const isEdit = Boolean(merchant);
   const [form, setForm] = useState(() => buildInitialForm(merchant));
+  const [pendingCoverFile, setPendingCoverFile] = useState(null);
+  const [uploadingCover, setUploadingCover] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
-  const [coverFailed, setCoverFailed] = useState(false);
 
   useEffect(() => {
     if (open) {
       setForm(buildInitialForm(merchant));
+      setPendingCoverFile(null);
+      setUploadingCover(false);
       setError("");
       setFieldErrors({});
-      setCoverFailed(false);
     }
   }, [open, merchant]);
 
   if (!open) {
     return null;
   }
+
+  const handleCoverFileSelect = (file) => {
+    setError("");
+    setPendingCoverFile(file);
+  };
+
+  const handleManualCoverUrlChange = (urlValue) => {
+    setError("");
+    setPendingCoverFile(null);
+    setForm((prev) => ({
+      ...prev,
+      coverImageUrl: urlValue,
+    }));
+  };
+
+  const handleClearCover = () => {
+    setError("");
+    setPendingCoverFile(null);
+    setForm((prev) => ({
+      ...prev,
+      coverImageUrl: "",
+    }));
+  };
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -69,9 +96,6 @@ export function MerchantFormModal({ open, merchant, onClose, onSaved }) {
       delete next[name];
       return next;
     });
-    if (name === "coverImageUrl") {
-      setCoverFailed(false);
-    }
     setForm((prev) => ({
       ...prev,
       [name]: type === "checkbox" ? checked : value,
@@ -114,30 +138,44 @@ export function MerchantFormModal({ open, merchant, onClose, onSaved }) {
     setError("");
     setFieldErrors({});
 
-    const payload = {
-      brandName: form.brandName.trim(),
-      skuPrefix: form.skuPrefix.trim(),
-      commissionPercentage: commissionNum,
-      monthlySpaceFee: rentNum,
-      feeDueDay: dueDayNum,
-      contactPhone: form.contactPhone.trim(),
-      contactEmail: form.contactEmail.trim(),
-      notes: form.notes.trim(),
-      isActive: form.isActive,
-      publicBio: form.publicBio.trim(),
-      coverImageUrl: form.coverImageUrl.trim(),
-      location: form.location.trim(),
-      instagramHandle: form.instagramHandle.trim(),
-    };
-
     try {
+      let resolvedCoverUrl = form.coverImageUrl.trim();
+      if (pendingCoverFile) {
+        setUploadingCover(true);
+        try {
+          const uploaded = await uploadImageToCloudinary(pendingCoverFile, "merchants");
+          resolvedCoverUrl = uploaded.secureUrl;
+          // Evitar resubir si falla la validación/guardado del emprendedor en el paso siguiente
+          setForm((prev) => ({ ...prev, coverImageUrl: resolvedCoverUrl }));
+          setPendingCoverFile(null);
+        } finally {
+          setUploadingCover(false);
+        }
+      }
+
+      const payload = {
+        brandName: form.brandName.trim(),
+        skuPrefix: form.skuPrefix.trim(),
+        commissionPercentage: commissionNum,
+        monthlySpaceFee: rentNum,
+        feeDueDay: dueDayNum,
+        contactPhone: form.contactPhone.trim(),
+        contactEmail: form.contactEmail.trim(),
+        notes: form.notes.trim(),
+        isActive: form.isActive,
+        publicBio: form.publicBio.trim(),
+        coverImageUrl: resolvedCoverUrl,
+        location: form.location.trim(),
+        instagramHandle: form.instagramHandle.trim(),
+      };
+
       const saved = isEdit
         ? await updateAdminMerchant(merchant.merchantId, payload)
         : await createAdminMerchant(payload);
       onSaved(saved, isEdit);
       onClose();
     } catch (err) {
-      setError(err?.detail || "No pudimos guardar el emprendedor.");
+      setError(err?.detail || err?.message || "No pudimos guardar el emprendedor.");
       if (err?.errors && typeof err.errors === "object") {
         setFieldErrors(err.errors);
       }
@@ -377,37 +415,16 @@ export function MerchantFormModal({ open, merchant, onClose, onSaved }) {
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
-              <div className="sm:col-span-9">
-                <label className="block text-xs font-semibold text-neutral-600 mb-1">
-                  URL de imagen de portada
-                </label>
-                <input
-                  type="url"
-                  name="coverImageUrl"
-                  value={form.coverImageUrl}
-                  onChange={handleChange}
-                  placeholder="https://..."
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-neutral-200 focus:outline-none focus:border-primary-400"
-                />
-              </div>
-
-              <div className="sm:col-span-3 flex flex-col items-center">
-                <span className="text-[11px] font-medium text-neutral-400 mb-1">Vista previa</span>
-                {form.coverImageUrl.trim() && !coverFailed ? (
-                  <img
-                    src={form.coverImageUrl.trim()}
-                    alt="Portada"
-                    onError={() => setCoverFailed(true)}
-                    className="w-20 h-14 rounded-xl object-cover border border-neutral-200 bg-neutral-50"
-                  />
-                ) : (
-                  <div className="w-20 h-14 rounded-xl border border-neutral-200 bg-neutral-50 flex items-center justify-center text-neutral-300">
-                    <ImageOff className="w-4 h-4" />
-                  </div>
-                )}
-              </div>
-            </div>
+            <ImageUploadField
+              label="Foto de portada (opcional)"
+              imageUrl={form.coverImageUrl}
+              pendingFile={pendingCoverFile}
+              onFileSelect={handleCoverFileSelect}
+              onUrlChange={handleManualCoverUrlChange}
+              onClear={handleClearCover}
+              disabled={submitting}
+              previewAspect="landscape"
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -457,7 +474,11 @@ export function MerchantFormModal({ open, merchant, onClose, onSaved }) {
               className="inline-flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-bold text-white bg-primary-400 hover:bg-primary-500 disabled:opacity-60 cursor-pointer"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              {isEdit ? "Guardar cambios" : "Crear emprendedor"}
+              {uploadingCover
+                ? "Subiendo imagen..."
+                : isEdit
+                  ? "Guardar cambios"
+                  : "Crear emprendedor"}
             </button>
           </div>
         </form>

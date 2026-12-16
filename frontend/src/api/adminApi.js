@@ -321,6 +321,15 @@ export function exportMerchantLedgerCsv(merchantId, { from, to } = {}, options) 
   );
 }
 
+/* ==================== ADMIN MEDIA (CLOUDINARY) ==================== */
+
+export function requestMediaUploadSignature(target) {
+  return apiFetch("/api/v1/admin/media/upload-signature", {
+    method: "POST",
+    body: { target },
+  });
+}
+
 /* ==================== ADMIN SHIPPING ZONES ==================== */
 
 export function listAdminShippingZones(options) {

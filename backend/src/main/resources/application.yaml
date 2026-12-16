@@ -73,3 +73,8 @@ app:
     webhook-signature-verification-enabled: ${MP_WEBHOOK_SIGNATURE_VERIFICATION_ENABLED:true}
     connect-timeout-ms: ${MP_CONNECT_TIMEOUT_MS:5000}
     read-timeout-ms: ${MP_READ_TIMEOUT_MS:10000}
+  cloudinary:
+    cloud-name: ${CLOUDINARY_CLOUD_NAME:}
+    api-key: ${CLOUDINARY_API_KEY:}
+    api-secret: ${CLOUDINARY_API_SECRET:}
+    base-folder: ${CLOUDINARY_BASE_FOLDER:las-miliuna}

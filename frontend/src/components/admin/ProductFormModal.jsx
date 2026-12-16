@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { X, Loader2, AlertCircle, ImageOff } from "lucide-react";
+import { X, Loader2, AlertCircle } from "lucide-react";
 import { createAdminProduct, updateAdminProduct } from "../../api/adminApi";
+import { uploadImageToCloudinary } from "../../api/cloudinaryUpload";
+import { ImageUploadField } from "./ImageUploadField";
 
 const CHANNEL_OPTIONS = [
   { value: "BOTH", label: "Tienda Web + Local POS" },
@@ -59,23 +61,59 @@ export function ProductFormModal({
 }) {
   const isEdit = Boolean(product);
   const [form, setForm] = useState(() => buildInitialForm(product, defaultMerchantId));
+  const [pendingImageFile, setPendingImageFile] = useState(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
-  const [previewFailed, setPreviewFailed] = useState(false);
 
   useEffect(() => {
     if (open) {
       setForm(buildInitialForm(product, defaultMerchantId));
+      setPendingImageFile(null);
+      setUploadingImage(false);
       setError("");
       setFieldErrors({});
-      setPreviewFailed(false);
     }
   }, [open, product, defaultMerchantId]);
 
   if (!open) {
     return null;
   }
+
+  const handleImageFileSelect = (file) => {
+    setError("");
+    setPendingImageFile(file);
+    setForm((prev) => ({
+      ...prev,
+      imageStatus: "APPROVED",
+    }));
+  };
+
+  const handleManualImageUrlChange = (urlValue) => {
+    setError("");
+    setPendingImageFile(null);
+    setForm((prev) => {
+      const trimmed = urlValue.trim();
+      let nextStatus = prev.imageStatus;
+      if (!trimmed) {
+        nextStatus = "NONE";
+      } else if (prev.imageStatus === "NONE") {
+        nextStatus = "APPROVED";
+      }
+      return { ...prev, imageUrl: urlValue, imageStatus: nextStatus };
+    });
+  };
+
+  const handleClearImage = () => {
+    setError("");
+    setPendingImageFile(null);
+    setForm((prev) => ({
+      ...prev,
+      imageUrl: "",
+      imageStatus: "NONE",
+    }));
+  };
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -86,21 +124,6 @@ export function ProductFormModal({
       delete next[name];
       return next;
     });
-
-    if (name === "imageUrl") {
-      setPreviewFailed(false);
-      setForm((prev) => {
-        const trimmed = value.trim();
-        let nextStatus = prev.imageStatus;
-        if (!trimmed) {
-          nextStatus = "NONE";
-        } else if (prev.imageStatus === "NONE") {
-          nextStatus = "PENDING_APPROVAL";
-        }
-        return { ...prev, imageUrl: value, imageStatus: nextStatus };
-      });
-      return;
-    }
 
     setForm((prev) => ({
       ...prev,
@@ -156,6 +179,21 @@ export function ProductFormModal({
     setFieldErrors({});
 
     try {
+      let resolvedImageUrl = form.imageUrl.trim();
+      if (pendingImageFile) {
+        setUploadingImage(true);
+        try {
+          const uploaded = await uploadImageToCloudinary(pendingImageFile, "products");
+          resolvedImageUrl = uploaded.secureUrl;
+          // Evitar resubir si falla la validación/guardado del producto en el paso siguiente
+          setForm((prev) => ({ ...prev, imageUrl: resolvedImageUrl }));
+          setPendingImageFile(null);
+        } finally {
+          setUploadingImage(false);
+        }
+      }
+
+      const resolvedImageStatus = resolvedImageUrl ? form.imageStatus : "NONE";
       let saved;
       if (isEdit) {
         const payload = {
@@ -166,8 +204,8 @@ export function ProductFormModal({
           stockAvailable: stockNum,
           lowStockThreshold: thresholdNum,
           channelVisibility: form.channelVisibility,
-          imageUrl: form.imageUrl.trim(),
-          imageStatus: form.imageUrl.trim() ? form.imageStatus : "NONE",
+          imageUrl: resolvedImageUrl,
+          imageStatus: resolvedImageStatus,
           isActive: form.isActive,
         };
         if (form.categoryId) {
@@ -185,8 +223,8 @@ export function ProductFormModal({
           stockAvailable: stockNum,
           lowStockThreshold: thresholdNum,
           channelVisibility: form.channelVisibility,
-          imageUrl: form.imageUrl.trim() || null,
-          imageStatus: form.imageUrl.trim() ? form.imageStatus : "NONE",
+          imageUrl: resolvedImageUrl || null,
+          imageStatus: resolvedImageStatus,
           isActive: form.isActive,
         };
         saved = await createAdminProduct(payload);
@@ -194,7 +232,7 @@ export function ProductFormModal({
       onSaved(saved, isEdit);
       onClose();
     } catch (err) {
-      setError(err?.detail || "No pudimos guardar el producto.");
+      setError(err?.detail || err?.message || "No pudimos guardar el producto.");
       if (err?.errors && typeof err.errors === "object") {
         setFieldErrors(err.errors);
       }
@@ -431,7 +469,7 @@ export function ProductFormModal({
                 name="imageStatus"
                 value={form.imageStatus}
                 onChange={handleChange}
-                disabled={!form.imageUrl.trim()}
+                disabled={!pendingImageFile && !form.imageUrl.trim()}
                 className="w-full px-3 py-2 text-sm rounded-xl border border-neutral-200 bg-white focus:outline-none focus:border-primary-400 disabled:bg-neutral-100 disabled:text-neutral-400"
               >
                 {IMAGE_STATUS_OPTIONS.map((opt) => (
@@ -443,40 +481,17 @@ export function ProductFormModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
-            <div className="sm:col-span-9">
-              <label className="block text-xs font-semibold text-neutral-600 mb-1">
-                URL de imagen (opcional)
-              </label>
-              <input
-                type="url"
-                name="imageUrl"
-                value={form.imageUrl}
-                onChange={handleChange}
-                placeholder="https://..."
-                className="w-full px-3 py-2 text-sm rounded-xl border border-neutral-200 focus:outline-none focus:border-primary-400"
-              />
-              <p className="text-[11px] text-neutral-400 mt-1">
-                Solo las imágenes con estado <strong>Aprobada</strong> se muestran en la tienda pública.
-              </p>
-            </div>
-
-            <div className="sm:col-span-3 flex flex-col items-center">
-              <span className="text-[11px] font-medium text-neutral-400 mb-1">Vista previa</span>
-              {form.imageUrl.trim() && !previewFailed ? (
-                <img
-                  src={form.imageUrl.trim()}
-                  alt="Vista previa"
-                  onError={() => setPreviewFailed(true)}
-                  className="w-16 h-16 rounded-xl object-cover border border-neutral-200 bg-neutral-50"
-                />
-              ) : (
-                <div className="w-16 h-16 rounded-xl border border-neutral-200 bg-neutral-50 flex items-center justify-center text-neutral-300">
-                  <ImageOff className="w-5 h-5" />
-                </div>
-              )}
-            </div>
-          </div>
+          <ImageUploadField
+            label="Foto del producto (opcional)"
+            helperText="Solo las imágenes con estado Aprobada se muestran en la tienda pública."
+            imageUrl={form.imageUrl}
+            pendingFile={pendingImageFile}
+            onFileSelect={handleImageFileSelect}
+            onUrlChange={handleManualImageUrlChange}
+            onClear={handleClearImage}
+            disabled={submitting}
+            previewAspect="square"
+          />
 
           <label className="inline-flex items-center gap-2 cursor-pointer select-none pt-1">
             <input
@@ -506,7 +521,11 @@ export function ProductFormModal({
               className="inline-flex items-center gap-2 px-5 py-2 rounded-xl text-xs font-bold text-white bg-primary-400 hover:bg-primary-500 disabled:opacity-60 transition-colors cursor-pointer"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              {isEdit ? "Guardar cambios" : "Crear producto"}
+              {uploadingImage
+                ? "Subiendo imagen..."
+                : isEdit
+                  ? "Guardar cambios"
+                  : "Crear producto"}
             </button>
           </div>
         </form>
