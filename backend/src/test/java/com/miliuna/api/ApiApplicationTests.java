@@ -32,7 +32,7 @@ class ApiApplicationTests extends AbstractIntegrationTest {
     @Test
     void contextLoadsAndFlywayV1IndexesAndSeederAreIdempotent() {
         Store defaultStore = storeRepository.findBySlug("las-mili-y-una").orElseThrow();
-        assertThat(defaultStore.getName()).isEqualTo("Las Mili y Una");
+        assertThat(defaultStore.getName()).isEqualTo("Las Miliuna");
         assertThat(defaultStore.getOperationalMode()).isEqualTo(OperationalMode.ONLINE_OPEN);
 
         User adminUser = userRepository.findByEmailIgnoreCase("admin@lasmiliyuna.com").orElseThrow();
@@ -62,5 +62,34 @@ class ApiApplicationTests extends AbstractIntegrationTest {
                 "idx_ledger_store_merchant_created",
                 "idx_shipping_zones_store_active"
         );
+    }
+
+    @Test
+    void dataSeederUpdatesLegacyStoreNameWithoutTouchingCustomName() {
+        Store store = storeRepository.findBySlug("las-mili-y-una").orElseThrow();
+        try {
+            // 1. Legacy name "Las Mili y Una" gets updated to "Las Miliuna" while preserving slug
+            store.setName("Las Mili y Una");
+            storeRepository.saveAndFlush(store);
+
+            dataSeeder.seedInitialData();
+
+            Store updated = storeRepository.findBySlug("las-mili-y-una").orElseThrow();
+            assertThat(updated.getName()).isEqualTo("Las Miliuna");
+            assertThat(updated.getSlug()).isEqualTo("las-mili-y-una");
+
+            // 2. Custom store name is preserved untouched
+            updated.setName("Mi Tienda Personalizada");
+            storeRepository.saveAndFlush(updated);
+
+            dataSeeder.seedInitialData();
+
+            Store preserved = storeRepository.findBySlug("las-mili-y-una").orElseThrow();
+            assertThat(preserved.getName()).isEqualTo("Mi Tienda Personalizada");
+        } finally {
+            Store restore = storeRepository.findBySlug("las-mili-y-una").orElseThrow();
+            restore.setName("Las Miliuna");
+            storeRepository.saveAndFlush(restore);
+        }
     }
 }

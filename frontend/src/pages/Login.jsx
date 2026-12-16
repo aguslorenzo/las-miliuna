@@ -64,7 +64,7 @@ export function Login() {
       <div className="hidden lg:block w-full h-screen bg-[#f5f5f5] overflow-hidden border-r border-neutral-100 sticky top-0">
         <img
           src="/assets/background-login.png"
-          alt="Las Mili y Una"
+          alt="Las Miliuna"
           className="w-full h-full object-cover object-center"
         />
       </div>
@@ -75,7 +75,7 @@ export function Login() {
           <div className="flex justify-center mb-6 lg:hidden">
             <img
               src="/assets/las-miliuna.png"
-              alt="Las Mili y Una"
+              alt="Las Miliuna"
               className="h-12 w-auto object-contain bg-primary-400 px-3 py-1.5 rounded-xl"
             />
           </div>
@@ -84,7 +84,7 @@ export function Login() {
             Iniciar sesión
           </h1>
           <p className="text-sm text-center text-neutral-300 mb-8">
-            Panel de Administración · Las Mili y Una
+            Panel de Administración · Las Miliuna
           </p>
 
           {errorMessage && (

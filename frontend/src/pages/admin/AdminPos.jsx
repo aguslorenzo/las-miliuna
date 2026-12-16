@@ -408,8 +408,8 @@ export function AdminPos() {
     const isReservation = completedOrder.status === "RESERVED_IG_LIVE";
     const greeting = completedOrder.customerName || completedOrder.customerIgHandle || "hola";
     const msg = isReservation
-      ? `¡Hola ${greeting}! Tu reserva #${completedOrder.orderNumber} en Las Mili y Una por ${formatArs(completedOrder.totalAmount)} ya quedó registrada. Cuando quieras coordinamos el pago y la entrega.`
-      : `¡Hola ${greeting}! Te enviamos el resumen de tu compra #${completedOrder.orderNumber} en Las Mili y Una por ${formatArs(completedOrder.totalAmount)}. ¡Muchas gracias!`;
+      ? `¡Hola ${greeting}! Tu reserva #${completedOrder.orderNumber} en Las Miliuna por ${formatArs(completedOrder.totalAmount)} ya quedó registrada. Cuando quieras coordinamos el pago y la entrega.`
+      : `¡Hola ${greeting}! Te enviamos el resumen de tu compra #${completedOrder.orderNumber} en Las Miliuna por ${formatArs(completedOrder.totalAmount)}. ¡Muchas gracias!`;
     return buildWhatsappUrl(completedOrder.customerPhone, msg);
   }, [completedOrder]);
 

@@ -41,7 +41,7 @@ public class DataSeeder implements ApplicationRunner {
             PasswordEncoder passwordEncoder,
             SeederProperties seederProperties,
             @Value("${app.default-store-slug:las-mili-y-una}") String defaultStoreSlug,
-            @Value("${app.default-store-name:Las Mili y Una}") String defaultStoreName
+            @Value("${app.default-store-name:Las Miliuna}") String defaultStoreName
     ) {
         this.storeRepository = storeRepository;
         this.userRepository = userRepository;
@@ -61,13 +61,22 @@ public class DataSeeder implements ApplicationRunner {
     public void seedInitialData() {
         Store store = storeRepository.findBySlug(defaultStoreSlug)
                 .map(existingStore -> {
+                    boolean changed = false;
+                    if ("Las Mili y Una".equals(existingStore.getName())
+                            && defaultStoreName != null && !defaultStoreName.isBlank()
+                            && !defaultStoreName.equals(existingStore.getName())) {
+                        existingStore.setName(defaultStoreName.trim());
+                        changed = true;
+                        log.info("DataSeeder: Updated legacy default store name to '{}' (slug={})",
+                                existingStore.getName(), existingStore.getSlug());
+                    }
                     String configuredPhone = seederProperties.getStoreWhatsappPhone();
                     if ((existingStore.getWhatsappPhone() == null || existingStore.getWhatsappPhone().isBlank())
                             && configuredPhone != null && !configuredPhone.isBlank()) {
                         existingStore.setWhatsappPhone(configuredPhone.trim());
-                        return storeRepository.save(existingStore);
+                        changed = true;
                     }
-                    return existingStore;
+                    return changed ? storeRepository.save(existingStore) : existingStore;
                 })
                 .orElseGet(() -> {
                     Store newStore = new Store();

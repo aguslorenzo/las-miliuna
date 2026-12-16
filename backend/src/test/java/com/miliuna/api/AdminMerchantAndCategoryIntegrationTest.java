@@ -166,4 +166,89 @@ class AdminMerchantAndCategoryIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.isActive").value(false));
     }
+
+    @Test
+    void shouldPropagateRenamedCategoryToAdminAndPublicProducts() throws Exception {
+        String token = UUID.randomUUID().toString().substring(0, 6).toLowerCase();
+        String skuPrefix = "CAT" + token.substring(0, 4).toUpperCase();
+
+        // Create active merchant
+        String merchantPayload = """
+                {
+                  "brandName": "Taller Categoría %s",
+                  "skuPrefix": "%s",
+                  "monthlySpaceFee": 30000.00,
+                  "feeDueDay": 10
+                }
+                """.formatted(token, skuPrefix);
+
+        MvcResult merchantCreated = mockMvc.perform(post("/api/v1/admin/merchants")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(merchantPayload))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String merchantId = merchantCreated.getResponse().getContentAsString()
+                .split("\"merchantId\":\"")[1].split("\"")[0];
+
+        // Create category
+        String initialName = "Cerámica Inicial " + token;
+        MvcResult categoryCreated = mockMvc.perform(post("/api/v1/admin/categories")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"" + initialName + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String categoryId = categoryCreated.getResponse().getContentAsString()
+                .split("\"id\":\"")[1].split("\"")[0];
+
+        // Create active web-visible product linked by categoryId
+        String productPayload = """
+                {
+                  "merchantId": "%s",
+                  "categoryId": "%s",
+                  "sku": "001",
+                  "name": "Taza Artesanal %s",
+                  "unitPrice": 12500.00,
+                  "stockAvailable": 5,
+                  "channelVisibility": "BOTH",
+                  "isActive": true
+                }
+                """.formatted(merchantId, categoryId, token);
+
+        mockMvc.perform(post("/api/v1/admin/products")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(productPayload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.categoryId").value(categoryId))
+                .andExpect(jsonPath("$.categoryName").value(initialName));
+
+        // Rename category (regenerates slug automatically)
+        String renamedName = "Bazar & Cerámica " + token;
+        String expectedNewSlug = "bazar-ceramica-" + token;
+
+        mockMvc.perform(patch("/api/v1/admin/categories/" + categoryId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"" + renamedName + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value(renamedName))
+                .andExpect(jsonPath("$.slug").value(expectedNewSlug));
+
+        // Verify admin products list reflects new categoryName when filtering by categoryId
+        mockMvc.perform(get("/api/v1/admin/products")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .param("categoryId", categoryId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].categoryId").value(categoryId))
+                .andExpect(jsonPath("$.content[0].categoryName").value(renamedName));
+
+        // Verify public catalog reflects new categoryName and categorySlug when filtering by new slug
+        mockMvc.perform(get("/api/v1/public/catalog/products")
+                        .param("categorySlug", expectedNewSlug))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].categoryName").value(renamedName))
+                .andExpect(jsonPath("$.content[0].categorySlug").value(expectedNewSlug));
+    }
 }

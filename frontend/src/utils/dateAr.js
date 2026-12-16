@@ -93,7 +93,7 @@ export function buildFeeReminderWhatsappUrl({
   const periodLabel = formatPeriodLabel(billingPeriod);
   const amountLabel = formatArs(expectedAmount);
   const dueLabel = formatDisplayDateAr(dueDate);
-  const text = `¡Hola ${merchantDisplayName}! Te recordamos con cariño la cuota mensual de alquiler de espacio en Las Mili y Una correspondiente a ${periodLabel} (${amountLabel}, vencimiento ${dueLabel}). Si ya la abonaste, por favor avisanos así la registramos. ¡Gracias!`;
+  const text = `¡Hola ${merchantDisplayName}! Te recordamos con cariño la cuota mensual de alquiler de espacio en Las Miliuna correspondiente a ${periodLabel} (${amountLabel}, vencimiento ${dueLabel}). Si ya la abonaste, por favor avisanos así la registramos. ¡Gracias!`;
 
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }

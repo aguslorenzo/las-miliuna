@@ -91,7 +91,7 @@ export function AdminLayout() {
             <Link to="/admin" className="flex items-center gap-2 shrink-0">
               <img
                 src="/assets/las-miliuna.png"
-                alt="Las Mili y Una"
+                alt="Las Miliuna"
                 className="h-9 sm:h-10 w-auto object-contain"
               />
             </Link>
@@ -250,7 +250,7 @@ export function AdminLayout() {
 
           <div className="p-4 border-t border-neutral-100 text-xs text-neutral-300">
             <p className="font-semibold text-neutral-500 truncate">
-              {user?.storeName || "Las Mili y Una"}
+              {user?.storeName || "Las Miliuna"}
             </p>
             <p className="truncate mt-0.5">{user?.email}</p>
           </div>

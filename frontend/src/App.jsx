@@ -9,6 +9,7 @@ import { StoreStatusProvider } from "./context/StoreStatusContext";
 import { CartProvider } from "./context/CartContext";
 import { AuthProvider } from "./context/AuthContext";
 import { PublicLayout } from "./components/PublicLayout";
+import { ScrollToTop } from "./components/ScrollToTop";
 import { ProtectedAdminRoute } from "./components/admin/ProtectedAdminRoute";
 import { AdminLayout } from "./components/admin/AdminLayout";
 import { AdminDashboard } from "./pages/admin/AdminDashboard";
@@ -25,6 +26,7 @@ function App() {
       <StoreStatusProvider>
         <CartProvider>
           <BrowserRouter>
+            <ScrollToTop />
             <Routes>
               {/* Rutas públicas con StoreStatusBanner, CartDrawer y CheckoutModal */}
               <Route element={<PublicLayout />}>

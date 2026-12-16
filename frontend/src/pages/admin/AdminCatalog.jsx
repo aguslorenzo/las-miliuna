@@ -227,6 +227,18 @@ export function AdminCatalog() {
 
   const dirtyCount = Object.keys(dirtyRows).length;
 
+  const categoriesById = useMemo(
+    () => new Map(categories.map((cat) => [cat.id, cat])),
+    [categories],
+  );
+
+  const handleCategoriesChanged = async () => {
+    await loadMetadata();
+    if (Object.keys(dirtyRows).length === 0) {
+      loadProducts();
+    }
+  };
+
   const hasInvalidDirtyValues = useMemo(() => {
     return Object.values(dirtyRows).some((entry) => {
       if ("stockAvailable" in entry.rawInputs) {
@@ -853,7 +865,11 @@ export function AdminCatalog() {
 
                       {/* Category */}
                       <td className="py-2.5 px-3 text-neutral-500 whitespace-nowrap">
-                        {product.categoryName || <span className="text-neutral-300">—</span>}
+                        {(product.categoryId &&
+                          categoriesById.get(product.categoryId)?.name) ||
+                          product.categoryName || (
+                            <span className="text-neutral-300">—</span>
+                          )}
                       </td>
 
                       {/* Inline Stock + Semaphore */}
@@ -988,7 +1004,7 @@ export function AdminCatalog() {
       <CategoriesModal
         open={categoriesModalOpen}
         onClose={() => setCategoriesModalOpen(false)}
-        onChanged={loadMetadata}
+        onChanged={handleCategoriesChanged}
       />
 
       <CsvExportModal

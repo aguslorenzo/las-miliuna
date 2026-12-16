@@ -17,7 +17,7 @@ public class OpenApiConfig {
     public OpenAPI lasMiliunaOpenAPI() {
         return new OpenAPI()
                 .info(new Info()
-                        .title("Las Mili y Una — POS & Multi-Brand E-Commerce API")
+                        .title("Las Miliuna — POS & Multi-Brand E-Commerce API")
                         .version("v1")
                         .description("API REST Multi-Tenant para POS físico, catálogo multi-marca, reservas IG Live y cuenta corriente de emprendedores."))
                 .addSecurityItem(new SecurityRequirement().addList(BEARER_SCHEME_NAME))

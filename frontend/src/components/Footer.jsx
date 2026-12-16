@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { MessageCircle, Phone, Heart } from "lucide-react";
 
 export function Footer() {
@@ -53,10 +54,10 @@ export function Footer() {
               Navegación
             </h4>
             <ul className="space-y-2.5 text-sm text-neutral-200 font-light">
-              <li><a href="#" className="hover:text-primary-300 transition-colors">Inicio</a></li>
-              <li><a href="#catalogo" className="hover:text-primary-300 transition-colors">Catálogo</a></li>
-              <li><a href="#emprendedores" className="hover:text-primary-300 transition-colors">Emprendedores</a></li>
-              <li><a href="#nosotros" className="hover:text-primary-300 transition-colors">Nosotras</a></li>
+              <li><Link to="/" className="hover:text-primary-300 transition-colors">Inicio</Link></li>
+              <li><Link to="/catalogo" className="hover:text-primary-300 transition-colors">Catálogo</Link></li>
+              <li><Link to="/emprendedores" className="hover:text-primary-300 transition-colors">Emprendedores</Link></li>
+              <li><Link to="/nosotras" className="hover:text-primary-300 transition-colors">Nosotras</Link></li>
             </ul>
           </div>
 

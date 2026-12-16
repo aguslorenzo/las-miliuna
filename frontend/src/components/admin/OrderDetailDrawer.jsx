@@ -288,7 +288,7 @@ export function OrderDetailDrawer({ orderId, onClose, onOrderUpdated }) {
   const whatsappUrl = order?.customerPhone
     ? buildWhatsappUrl(
         order.customerPhone,
-        `¡Hola ${order.customerName || order.customerIgHandle || ""}! Te escribimos desde Las Mili y Una por tu orden #${order.orderNumber}.`
+        `¡Hola ${order.customerName || order.customerIgHandle || ""}! Te escribimos desde Las Miliuna por tu orden #${order.orderNumber}.`
       )
     : null;
   const addressEntries = formatShippingAddressEntries(order?.shippingAddress);

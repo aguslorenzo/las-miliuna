@@ -43,7 +43,7 @@ springdoc:
 
 app:
   default-store-slug: ${APP_DEFAULT_STORE_SLUG:las-mili-y-una}
-  default-store-name: ${APP_DEFAULT_STORE_NAME:Las Mili y Una}
+  default-store-name: ${APP_DEFAULT_STORE_NAME:Las Miliuna}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
   security:
