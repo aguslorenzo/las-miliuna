@@ -92,6 +92,21 @@ public class Order {
     @Column(name = "mp_payment_id", length = 100)
     private String mpPaymentId;
 
+    @Column(name = "mp_checkout_url", columnDefinition = "text")
+    private String mpCheckoutUrl;
+
+    @Column(name = "mp_payment_status", length = 40)
+    private String mpPaymentStatus;
+
+    @Column(name = "mp_payment_status_detail", length = 80)
+    private String mpPaymentStatusDetail;
+
+    @Column(name = "mp_payment_method_id", length = 50)
+    private String mpPaymentMethodId;
+
+    @Column(name = "mp_payment_type_id", length = 40)
+    private String mpPaymentTypeId;
+
     @Column(name = "public_access_token", nullable = false, length = 64)
     private String publicAccessToken = "";
 

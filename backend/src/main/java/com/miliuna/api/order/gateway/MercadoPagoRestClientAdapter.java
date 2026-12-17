@@ -13,15 +13,20 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import java.math.BigDecimal;
+import java.net.URI;
 import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 public class MercadoPagoRestClientAdapter implements PaymentGatewayPort {
 
+    private static final String STATEMENT_DESCRIPTOR = "LAS MILIUNA";
     private static final DateTimeFormatter MP_DATE_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSXXX").withZone(ZoneOffset.UTC);
 
@@ -79,15 +84,31 @@ public class MercadoPagoRestClientAdapter implements PaymentGatewayPort {
                 "pending", returnUrl
         );
 
+        Map<String, Object> paymentMethods = Map.of(
+                "excluded_payment_types", List.of(
+                        Map.of("id", "ticket"),
+                        Map.of("id", "atm")
+                )
+        );
+
         Map<String, Object> requestBody = new LinkedHashMap<>();
         requestBody.put("external_reference", command.orderId().toString());
         requestBody.put("items", itemsPayload);
         requestBody.put("back_urls", backUrls);
-        requestBody.put("auto_return", "approved");
+        if (!isLocalFrontendUrl(checkoutProperties.getFrontendBaseUrl())) {
+            requestBody.put("auto_return", "approved");
+        }
         requestBody.put("notification_url", webhookUrl);
+        requestBody.put("statement_descriptor", STATEMENT_DESCRIPTOR);
+        requestBody.put("payment_methods", paymentMethods);
         requestBody.put("expires", true);
         requestBody.put("expiration_date_from", MP_DATE_FORMATTER.format(command.createdAt()));
         requestBody.put("expiration_date_to", MP_DATE_FORMATTER.format(command.expiresAt()));
+
+        Map<String, Object> payer = buildPayer(command.payerName(), command.payerEmail());
+        if (!payer.isEmpty()) {
+            requestBody.put("payer", payer);
+        }
 
         try {
             MpPreferenceResponse response = restClient.post()
@@ -101,9 +122,7 @@ public class MercadoPagoRestClientAdapter implements PaymentGatewayPort {
             if (response == null || response.id() == null || response.id().isBlank()) {
                 throw new PaymentGatewayException("MercadoPago devolvió una respuesta vacía al crear la preferencia de pago.");
             }
-            String checkoutUrl = (response.initPoint() != null && !response.initPoint().isBlank())
-                    ? response.initPoint()
-                    : response.sandboxInitPoint();
+            String checkoutUrl = resolveCheckoutUrl(response);
             if (checkoutUrl == null || checkoutUrl.isBlank()) {
                 throw new PaymentGatewayException("MercadoPago no devolvió una URL de pago válida (init_point).");
             }
@@ -134,13 +153,7 @@ public class MercadoPagoRestClientAdapter implements PaymentGatewayPort {
             if (response == null || response.id() == null) {
                 throw new PaymentGatewayException("MercadoPago devolvió una respuesta vacía al consultar el pago " + paymentId);
             }
-            return new PaymentInfoResult(
-                    String.valueOf(response.id()),
-                    response.status(),
-                    response.externalReference(),
-                    response.transactionAmount(),
-                    response.currencyId()
-            );
+            return toPaymentInfoResult(response);
         } catch (PaymentGatewayException ex) {
             throw ex;
         } catch (RestClientException ex) {
@@ -149,6 +162,101 @@ public class MercadoPagoRestClientAdapter implements PaymentGatewayPort {
                     ex
             );
         }
+    }
+
+    @Override
+    public Optional<PaymentInfoResult> findLatestPaymentByExternalReference(UUID orderId) {
+        if (orderId == null) {
+            return Optional.empty();
+        }
+        try {
+            MpPaymentSearchResponse response = restClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/v1/payments/search")
+                            .queryParam("external_reference", orderId.toString())
+                            .queryParam("sort", "date_created")
+                            .queryParam("criteria", "desc")
+                            .queryParam("limit", 10)
+                            .build())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + mpProperties.getAccessToken())
+                    .accept(MediaType.APPLICATION_JSON)
+                    .retrieve()
+                    .body(MpPaymentSearchResponse.class);
+
+            if (response == null || response.results() == null || response.results().isEmpty()) {
+                return Optional.empty();
+            }
+
+            List<MpPaymentResponse> validResults = response.results().stream()
+                    .filter(r -> r != null && r.id() != null)
+                    .toList();
+            if (validResults.isEmpty()) {
+                return Optional.empty();
+            }
+
+            // Always prioritize an approved payment over rejected/pending attempts
+            MpPaymentResponse selected = validResults.stream()
+                    .filter(r -> "approved".equalsIgnoreCase(r.status() != null ? r.status().trim() : ""))
+                    .findFirst()
+                    .orElse(validResults.getFirst());
+
+            return Optional.of(toPaymentInfoResult(selected));
+        } catch (RestClientException ex) {
+            throw new PaymentGatewayException(
+                    "No fue posible consultar los pagos de la orden " + orderId + " en MercadoPago.",
+                    ex
+            );
+        }
+    }
+
+    private PaymentInfoResult toPaymentInfoResult(MpPaymentResponse response) {
+        return new PaymentInfoResult(
+                String.valueOf(response.id()),
+                response.status(),
+                response.externalReference(),
+                response.transactionAmount(),
+                response.currencyId(),
+                response.statusDetail(),
+                response.paymentMethodId(),
+                response.paymentTypeId()
+        );
+    }
+
+    private String resolveCheckoutUrl(MpPreferenceResponse response) {
+        boolean hasInitPoint = response.initPoint() != null && !response.initPoint().isBlank();
+        boolean hasSandboxInitPoint = response.sandboxInitPoint() != null && !response.sandboxInitPoint().isBlank();
+        if (mpProperties.isSandboxMode()) {
+            return hasSandboxInitPoint ? response.sandboxInitPoint() : response.initPoint();
+        }
+        return hasInitPoint ? response.initPoint() : response.sandboxInitPoint();
+    }
+
+    private boolean isLocalFrontendUrl(String url) {
+        if (url == null || url.isBlank()) {
+            return true;
+        }
+        try {
+            URI uri = URI.create(url.trim());
+            String host = uri.getHost();
+            if (host == null) {
+                return true;
+            }
+            String normalizedHost = host.toLowerCase(Locale.ROOT);
+            return "localhost".equals(normalizedHost) || "127.0.0.1".equals(normalizedHost);
+        } catch (IllegalArgumentException ex) {
+            return true;
+        }
+    }
+
+    private Map<String, Object> buildPayer(String payerName, String payerEmail) {
+        Map<String, Object> payer = new LinkedHashMap<>();
+        if (payerName != null && !payerName.isBlank()) {
+            payer.put("name", payerName.trim());
+        }
+        if (payerEmail != null && !payerEmail.isBlank()) {
+            payer.put("email", payerEmail.trim());
+        }
+        return payer;
     }
 
     private String buildReturnUrl(String orderNumber, String publicAccessToken) {
@@ -170,9 +278,18 @@ public class MercadoPagoRestClientAdapter implements PaymentGatewayPort {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    record MpPaymentSearchResponse(
+            @JsonProperty("results") List<MpPaymentResponse> results
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     record MpPaymentResponse(
             @JsonProperty("id") Object id,
             @JsonProperty("status") String status,
+            @JsonProperty("status_detail") String statusDetail,
+            @JsonProperty("payment_method_id") String paymentMethodId,
+            @JsonProperty("payment_type_id") String paymentTypeId,
             @JsonProperty("external_reference") String externalReference,
             @JsonProperty("transaction_amount") BigDecimal transactionAmount,
             @JsonProperty("currency_id") String currencyId

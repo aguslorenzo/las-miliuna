@@ -4,6 +4,7 @@ import com.miliuna.api.catalog.domain.Product;
 import com.miliuna.api.merchant.domain.StoreMerchant;
 import com.miliuna.api.merchant.domain.StoreMerchantRepository;
 import com.miliuna.api.order.domain.OrderItem;
+import com.miliuna.api.order.gateway.CreatePreferenceCommand;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -28,7 +29,10 @@ public class OrderPricingService {
 
     public record PricedOrderItems(
             BigDecimal subtotalAmount,
-            List<OrderItem> items
+            BigDecimal discountAmount,
+            BigDecimal totalAmount,
+            List<OrderItem> items,
+            List<CreatePreferenceCommand.PreferenceItem> preferenceItems
     ) {
     }
 
@@ -53,6 +57,7 @@ public class OrderPricingService {
 
         BigDecimal subtotalAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         List<OrderItem> orderItems = new ArrayList<>();
+        List<CreatePreferenceCommand.PreferenceItem> preferenceItems = new ArrayList<>();
 
         for (Map.Entry<UUID, Integer> entry : quantitiesByProductId.entrySet()) {
             Product product = productMap.get(entry.getKey());
@@ -80,8 +85,27 @@ public class OrderPricingService {
             orderItem.setStoreCommissionAmount(storeCommission);
             orderItem.setMerchantEarningAmount(merchantEarning);
             orderItems.add(orderItem);
+
+            preferenceItems.add(new CreatePreferenceCommand.PreferenceItem(
+                    orderItem.getSkuSnapshot(),
+                    orderItem.getProductNameSnapshot(),
+                    orderItem.getQuantity(),
+                    orderItem.getUnitPriceSnapshot()
+            ));
         }
 
-        return new PricedOrderItems(subtotalAmount.setScale(2, RoundingMode.HALF_UP), orderItems);
+        BigDecimal normalizedSubtotal = subtotalAmount.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal discountAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal totalAmount = normalizedSubtotal.subtract(discountAmount)
+                .max(BigDecimal.ZERO)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        return new PricedOrderItems(
+                normalizedSubtotal,
+                discountAmount,
+                totalAmount,
+                orderItems,
+                preferenceItems
+        );
     }
 }

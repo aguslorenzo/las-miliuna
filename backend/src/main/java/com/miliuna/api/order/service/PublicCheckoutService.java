@@ -54,6 +54,8 @@ public class PublicCheckoutService {
                     reserved.totalAmount(),
                     reserved.createdAt(),
                     reserved.reservationExpiresAt(),
+                    reserved.customerName(),
+                    reserved.customerEmail(),
                     reserved.preferenceItems()
             );
             preference = paymentGatewayPort.createPreference(command);
@@ -70,8 +72,8 @@ public class PublicCheckoutService {
             );
         }
 
-        // Phase 3A: Persist mp_preference_id in a fast, dedicated transaction
-        checkoutTxService.attachPreferenceId(reserved.orderId(), preference.preferenceId());
+        // Phase 3A: Persist mp_preference_id and mp_checkout_url in a fast, dedicated transaction
+        checkoutTxService.attachPreferenceData(reserved.orderId(), preference.preferenceId(), preference.checkoutUrl());
 
         return new CheckoutResponse(
                 reserved.orderId(),

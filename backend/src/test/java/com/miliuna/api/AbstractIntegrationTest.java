@@ -6,7 +6,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "app.checkout.expiration-job-enabled=false"
+        properties = {
+                "app.checkout.expiration-job-enabled=false",
+                "app.mercadopago.startup-validation-enabled=false"
+        }
 )
 public abstract class AbstractIntegrationTest {
 

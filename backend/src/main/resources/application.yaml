@@ -71,6 +71,8 @@ app:
     access-token: ${MP_ACCESS_TOKEN:TEST-00000000-0000-0000-0000-000000000000}
     webhook-secret: ${MP_WEBHOOK_SECRET:local-dev-mp-webhook-secret-key-2026}
     webhook-signature-verification-enabled: ${MP_WEBHOOK_SIGNATURE_VERIFICATION_ENABLED:true}
+    startup-validation-enabled: ${MP_STARTUP_VALIDATION_ENABLED:true}
+    sync-cooldown-seconds: ${MP_SYNC_COOLDOWN_SECONDS:8}
     connect-timeout-ms: ${MP_CONNECT_TIMEOUT_MS:5000}
     read-timeout-ms: ${MP_READ_TIMEOUT_MS:10000}
   cloudinary:

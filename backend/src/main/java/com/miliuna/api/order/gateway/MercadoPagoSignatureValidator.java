@@ -59,17 +59,18 @@ public class MercadoPagoSignatureValidator {
             throw new WebhookAuthenticationException("El encabezado x-signature no contiene los parámetros ts y v1 requeridos.");
         }
 
+        String normalizedDataId = dataId.trim().toLowerCase(java.util.Locale.ROOT);
         byte[] receivedSignatureBytes = v1.getBytes(StandardCharsets.UTF_8);
 
         if (xRequestIdHeader != null && !xRequestIdHeader.isBlank()) {
-            String manifestWithReqId = buildManifest(dataId.trim(), xRequestIdHeader.trim(), ts);
+            String manifestWithReqId = buildManifest(normalizedDataId, xRequestIdHeader.trim(), ts);
             byte[] expectedWithReqId = computeHmacHex(secret, manifestWithReqId).getBytes(StandardCharsets.UTF_8);
             if (MessageDigest.isEqual(expectedWithReqId, receivedSignatureBytes)) {
                 return;
             }
         }
 
-        String manifestWithoutReqId = buildManifest(dataId.trim(), null, ts);
+        String manifestWithoutReqId = buildManifest(normalizedDataId, null, ts);
         byte[] expectedWithoutReqId = computeHmacHex(secret, manifestWithoutReqId).getBytes(StandardCharsets.UTF_8);
         if (MessageDigest.isEqual(expectedWithoutReqId, receivedSignatureBytes)) {
             return;
@@ -79,8 +80,9 @@ public class MercadoPagoSignatureValidator {
     }
 
     public static String buildManifest(String dataId, String requestId, String ts) {
+        String normalizedDataId = dataId != null ? dataId.trim().toLowerCase(java.util.Locale.ROOT) : "";
         StringBuilder sb = new StringBuilder();
-        sb.append("id:").append(dataId).append(";");
+        sb.append("id:").append(normalizedDataId).append(";");
         if (requestId != null && !requestId.isBlank()) {
             sb.append("request-id:").append(requestId).append(";");
         }

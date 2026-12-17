@@ -77,6 +77,8 @@ public class CheckoutTxService {
             Instant createdAt,
             Instant reservationExpiresAt,
             FulfillmentType fulfillmentType,
+            String customerName,
+            String customerEmail,
             BigDecimal subtotalAmount,
             BigDecimal totalAmount,
             BigDecimal shippingEstimateAmount,
@@ -144,15 +146,10 @@ public class CheckoutTxService {
                 productMap
         );
         BigDecimal subtotalAmount = priced.subtotalAmount();
+        BigDecimal discountAmount = priced.discountAmount();
+        BigDecimal totalAmount = priced.totalAmount();
         List<OrderItem> orderItems = priced.items();
-        List<CreatePreferenceCommand.PreferenceItem> preferenceItems = orderItems.stream()
-                .map(item -> new CreatePreferenceCommand.PreferenceItem(
-                        item.getSkuSnapshot(),
-                        item.getProductNameSnapshot(),
-                        item.getQuantity(),
-                        item.getUnitPriceSnapshot()
-                ))
-                .toList();
+        List<CreatePreferenceCommand.PreferenceItem> preferenceItems = priced.preferenceItems();
 
         // 4. Informative shipping estimation (NEVER added to totalAmount)
         UUID shippingZoneId = null;
@@ -170,9 +167,6 @@ public class CheckoutTxService {
                 informativeShippingAmount = estimate.estimatedPrice().setScale(2, RoundingMode.HALF_UP);
             }
         }
-
-        // Strict accounting rule: total_amount == subtotal_amount
-        BigDecimal totalAmount = subtotalAmount;
 
         Instant now = Instant.now();
         Instant expiresAt = now.plus(checkoutProperties.getReservationTtlMinutes(), ChronoUnit.MINUTES);
@@ -193,7 +187,7 @@ public class CheckoutTxService {
         order.setShippingAddress(toShippingAddressMap(request.shippingAddress(), shippingEstimateLabel));
         order.setSubtotalAmount(subtotalAmount);
         order.setShippingAmount(informativeShippingAmount);
-        order.setDiscountAmount(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+        order.setDiscountAmount(discountAmount);
         order.setTotalAmount(totalAmount);
         order.setReservationExpiresAt(expiresAt);
         order.setPublicAccessToken(publicAccessToken);
@@ -214,6 +208,8 @@ public class CheckoutTxService {
                 savedOrder.getCreatedAt(),
                 savedOrder.getReservationExpiresAt(),
                 savedOrder.getFulfillmentType(),
+                savedOrder.getCustomerName(),
+                savedOrder.getCustomerEmail(),
                 savedOrder.getSubtotalAmount(),
                 savedOrder.getTotalAmount(),
                 savedOrder.getShippingAmount(),
@@ -223,10 +219,11 @@ public class CheckoutTxService {
     }
 
     @Transactional
-    public void attachPreferenceId(UUID orderId, String preferenceId) {
+    public void attachPreferenceData(UUID orderId, String preferenceId, String checkoutUrl) {
         Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("No se encontró la orden con ID: " + orderId));
         order.setMpPreferenceId(preferenceId);
+        order.setMpCheckoutUrl(checkoutUrl);
         orderRepository.saveAndFlush(order);
     }
 

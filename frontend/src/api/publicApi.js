@@ -72,6 +72,17 @@ export function getPublicOrder(orderNumber, token, signal) {
   );
 }
 
+export function syncPublicOrderPayment(orderNumber, token, paymentId, signal) {
+  const params = new URLSearchParams({ token: token || "" });
+  if (paymentId && String(paymentId).trim()) {
+    params.set("paymentId", String(paymentId).trim());
+  }
+  return apiFetch(
+    `/api/v1/public/orders/${encodeURIComponent(orderNumber)}/sync-payment?${params.toString()}`,
+    { method: "POST", signal },
+  );
+}
+
 export function simulateDemoPayment(orderNumber, token, outcome = "approved") {
   const qs = new URLSearchParams({
     token: token || "",

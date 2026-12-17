@@ -1,5 +1,8 @@
 package com.miliuna.api;
 
+import com.miliuna.api.auth.domain.User;
+import com.miliuna.api.auth.domain.UserRepository;
+import com.miliuna.api.auth.service.JwtService;
 import com.miliuna.api.catalog.domain.ChannelVisibility;
 import com.miliuna.api.catalog.domain.Product;
 import com.miliuna.api.catalog.domain.ProductRepository;
@@ -12,8 +15,11 @@ import com.miliuna.api.merchant.domain.StoreMerchant;
 import com.miliuna.api.merchant.domain.StoreMerchantRepository;
 import com.miliuna.api.order.config.MercadoPagoProperties;
 import com.miliuna.api.order.domain.Order;
+import com.miliuna.api.order.domain.OrderPaymentEvent;
+import com.miliuna.api.order.domain.OrderPaymentEventRepository;
 import com.miliuna.api.order.domain.OrderRepository;
 import com.miliuna.api.order.domain.OrderStatus;
+import com.miliuna.api.order.domain.PaymentEventSource;
 import com.miliuna.api.order.gateway.MercadoPagoSignatureValidator;
 import com.miliuna.api.order.gateway.PaymentGatewayPort;
 import com.miliuna.api.order.gateway.PaymentInfoResult;
@@ -36,6 +42,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,6 +66,12 @@ class MercadoPagoWebhookAndLedgerIntegrationTest extends AbstractIntegrationTest
     private StoreRepository storeRepository;
 
     @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private JwtService jwtService;
+
+    @Autowired
     private MerchantRepository merchantRepository;
 
     @Autowired
@@ -69,6 +82,9 @@ class MercadoPagoWebhookAndLedgerIntegrationTest extends AbstractIntegrationTest
 
     @Autowired
     private OrderRepository orderRepository;
+
+    @Autowired
+    private OrderPaymentEventRepository orderPaymentEventRepository;
 
     @Autowired
     private MerchantLedgerEntryRepository ledgerRepository;
@@ -379,7 +395,7 @@ class MercadoPagoWebhookAndLedgerIntegrationTest extends AbstractIntegrationTest
     }
 
     @Test
-    void shouldReleaseReservedStockAndCancelOrderWhenPaymentIsRejected() throws Exception {
+    void shouldPreservePendingReservationOnRejectedPaymentAndAllowSubsequentApprovedRetry() throws Exception {
         Product product = createProduct(merchantA.getId(), 1, new BigDecimal("11000.00"));
         UUID orderId = createPendingOrderViaCheckout(List.of(product));
 
@@ -390,7 +406,10 @@ class MercadoPagoWebhookAndLedgerIntegrationTest extends AbstractIntegrationTest
                         "rejected",
                         orderId.toString(),
                         new BigDecimal("11000.00"),
-                        "ARS"
+                        "ARS",
+                        "cc_rejected_insufficient_amount",
+                        "visa",
+                        "credit_card"
                 ));
 
         mockMvc.perform(post("/api/v1/public/webhooks/mercadopago")
@@ -405,13 +424,185 @@ class MercadoPagoWebhookAndLedgerIntegrationTest extends AbstractIntegrationTest
                                 """.formatted(rejectedPaymentId)))
                 .andExpect(status().isOk());
 
+        // Order stays PENDING_PAYMENT and stock remains reserved for retry
+        Order pendingOrder = orderRepository.findById(orderId).orElseThrow();
+        assertThat(pendingOrder.getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
+        assertThat(pendingOrder.getMpPaymentStatus()).isEqualTo("rejected");
+        assertThat(pendingOrder.getMpPaymentStatusDetail()).isEqualTo("cc_rejected_insufficient_amount");
+        assertThat(pendingOrder.getMpPaymentMethodId()).isEqualTo("visa");
+
+        Product stillReserved = productRepository.findById(product.getId()).orElseThrow();
+        assertThat(stillReserved.getStockAvailable()).isEqualTo(0);
+        assertThat(stillReserved.getStockReserved()).isEqualTo(1);
+
+        // Customer retries with another card -> approved!
+        String approvedRetryId = "MP-RETRY-OK-" + UUID.randomUUID();
+        when(paymentGatewayPort.getPaymentInfo(approvedRetryId))
+                .thenReturn(new PaymentInfoResult(
+                        approvedRetryId,
+                        "approved",
+                        orderId.toString(),
+                        new BigDecimal("11000.00"),
+                        "ARS",
+                        "accredited",
+                        "master",
+                        "debit_card"
+                ));
+
+        mockMvc.perform(post("/api/v1/public/webhooks/mercadopago")
+                        .header("x-signature", buildValidSignature(approvedRetryId, "req-retry-ok"))
+                        .header("x-request-id", "req-retry-ok")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "type": "payment",
+                                  "data": { "id": "%s" }
+                                }
+                                """.formatted(approvedRetryId)))
+                .andExpect(status().isOk());
+
+        Order paidOrder = orderRepository.findById(orderId).orElseThrow();
+        assertThat(paidOrder.getStatus()).isEqualTo(OrderStatus.PAID_PENDING_DISPATCH);
+        assertThat(paidOrder.getMpPaymentId()).isEqualTo(approvedRetryId);
+        assertThat(paidOrder.getMpPaymentStatus()).isEqualTo("approved");
+        assertThat(paidOrder.getMpPaymentMethodId()).isEqualTo("master");
+
+        List<OrderPaymentEvent> events = orderPaymentEventRepository.findByOrderIdOrderByCreatedAtDesc(orderId);
+        assertThat(events).hasSize(2);
+        assertThat(events.stream().map(OrderPaymentEvent::getMpStatus)).containsExactlyInAnyOrder("rejected", "approved");
+        assertThat(ledgerRepository.findByOrderId(orderId)).hasSize(1);
+    }
+
+    @Test
+    void shouldReleaseReservedStockAndCancelOrderWhenPaymentIsCancelled() throws Exception {
+        Product product = createProduct(merchantA.getId(), 1, new BigDecimal("11000.00"));
+        UUID orderId = createPendingOrderViaCheckout(List.of(product));
+
+        String cancelledPaymentId = "MP-CANC-" + UUID.randomUUID();
+        when(paymentGatewayPort.getPaymentInfo(cancelledPaymentId))
+                .thenReturn(new PaymentInfoResult(
+                        cancelledPaymentId,
+                        "cancelled",
+                        orderId.toString(),
+                        new BigDecimal("11000.00"),
+                        "ARS",
+                        "by_collector",
+                        "visa",
+                        "credit_card"
+                ));
+
+        mockMvc.perform(post("/api/v1/public/webhooks/mercadopago")
+                        .header("x-signature", buildValidSignature(cancelledPaymentId, "req-canc"))
+                        .header("x-request-id", "req-canc")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "type": "payment",
+                                  "data": { "id": "%s" }
+                                }
+                                """.formatted(cancelledPaymentId)))
+                .andExpect(status().isOk());
+
         Order cancelledOrder = orderRepository.findById(orderId).orElseThrow();
         assertThat(cancelledOrder.getStatus()).isEqualTo(OrderStatus.CANCELLED);
-        assertThat(cancelledOrder.getMpPaymentId()).isEqualTo(rejectedPaymentId);
+        assertThat(cancelledOrder.getMpPaymentId()).isEqualTo(cancelledPaymentId);
 
         Product releasedProduct = productRepository.findById(product.getId()).orElseThrow();
         assertThat(releasedProduct.getStockAvailable()).isEqualTo(1);
         assertThat(releasedProduct.getStockReserved()).isEqualTo(0);
+    }
+
+    @Test
+    void shouldReconcilePaymentViaPublicSyncEndpointWithShortCircuitAndCooldown() throws Exception {
+        Product product = createProduct(merchantA.getId(), 1, new BigDecimal("14000.00"));
+        UUID orderId = createPendingOrderViaCheckout(List.of(product));
+        Order order = orderRepository.findById(orderId).orElseThrow();
+
+        // First call: MP still has no payment -> returns PENDING_PAYMENT
+        when(paymentGatewayPort.findLatestPaymentByExternalReference(orderId)).thenReturn(Optional.empty());
+
+        mockMvc.perform(post("/api/v1/public/orders/{orderNumber}/sync-payment", order.getOrderNumber())
+                        .param("token", order.getPublicAccessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING_PAYMENT"))
+                .andExpect(jsonPath("$.checkoutUrl").value("https://mp.test/pay"));
+
+        // Second immediate call within cooldown -> must NOT call MP again
+        mockMvc.perform(post("/api/v1/public/orders/{orderNumber}/sync-payment", order.getOrderNumber())
+                        .param("token", order.getPublicAccessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING_PAYMENT"));
+
+        verify(paymentGatewayPort, times(1)).findLatestPaymentByExternalReference(orderId);
+
+        // Now create another order and test direct paymentId sync -> approves and short-circuits subsequent call
+        Product product2 = createProduct(merchantA.getId(), 1, new BigDecimal("16000.00"));
+        UUID orderId2 = createPendingOrderViaCheckout(List.of(product2));
+        Order order2 = orderRepository.findById(orderId2).orElseThrow();
+        String syncPaymentId = "MP-SYNC-" + UUID.randomUUID();
+
+        when(paymentGatewayPort.getPaymentInfo(syncPaymentId))
+                .thenReturn(new PaymentInfoResult(
+                        syncPaymentId,
+                        "approved",
+                        orderId2.toString(),
+                        new BigDecimal("16000.00"),
+                        "ARS",
+                        "accredited",
+                        "account_money",
+                        "account_money"
+                ));
+
+        mockMvc.perform(post("/api/v1/public/orders/{orderNumber}/sync-payment", order2.getOrderNumber())
+                        .param("token", order2.getPublicAccessToken())
+                        .param("paymentId", syncPaymentId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PAID_PENDING_DISPATCH"))
+                .andExpect(jsonPath("$.mpPaymentId").value(syncPaymentId))
+                .andExpect(jsonPath("$.mpPaymentStatus").value("approved"))
+                .andExpect(jsonPath("$.checkoutUrl").doesNotExist());
+
+        // Short-circuit: already paid -> does not call gateway again
+        mockMvc.perform(post("/api/v1/public/orders/{orderNumber}/sync-payment", order2.getOrderNumber())
+                        .param("token", order2.getPublicAccessToken())
+                        .param("paymentId", syncPaymentId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PAID_PENDING_DISPATCH"));
+
+        verify(paymentGatewayPort, times(1)).getPaymentInfo(syncPaymentId);
+        List<OrderPaymentEvent> syncEvents = orderPaymentEventRepository.findByOrderIdOrderByCreatedAtDesc(orderId2);
+        assertThat(syncEvents).hasSize(1);
+        assertThat(syncEvents.getFirst().getEventSource()).isEqualTo(PaymentEventSource.ACTIVE_SYNC);
+    }
+
+    @Test
+    void shouldAllowAdminToReconcileWebOrderPaymentAgainstMercadoPago() throws Exception {
+        Product product = createProduct(merchantA.getId(), 1, new BigDecimal("19000.00"));
+        UUID orderId = createPendingOrderViaCheckout(List.of(product));
+
+        User adminUser = userRepository.findByEmailIgnoreCase("admin@lasmiliyuna.com").orElseThrow();
+        String adminToken = jwtService.generateToken(adminUser, defaultStore.getId());
+
+        String adminSyncPaymentId = "MP-ADMIN-SYNC-" + UUID.randomUUID();
+        when(paymentGatewayPort.findLatestPaymentByExternalReference(orderId))
+                .thenReturn(Optional.of(new PaymentInfoResult(
+                        adminSyncPaymentId,
+                        "approved",
+                        orderId.toString(),
+                        new BigDecimal("19000.00"),
+                        "ARS",
+                        "accredited",
+                        "visa",
+                        "credit_card"
+                )));
+
+        mockMvc.perform(post("/api/v1/admin/orders/{orderId}/sync-payment", orderId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PAID_PENDING_DISPATCH"))
+                .andExpect(jsonPath("$.mpPaymentId").value(adminSyncPaymentId))
+                .andExpect(jsonPath("$.mpPaymentStatus").value("approved"))
+                .andExpect(jsonPath("$.mpPaymentMethodId").value("visa"));
     }
 
     private UUID createPendingOrderViaCheckout(List<Product> products) throws Exception {

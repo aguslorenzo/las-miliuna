@@ -5,6 +5,7 @@ import com.miliuna.api.common.exception.ResourceNotFoundException;
 import com.miliuna.api.order.api.dto.PublicOrderStatusResponse;
 import com.miliuna.api.order.domain.Order;
 import com.miliuna.api.order.domain.OrderRepository;
+import com.miliuna.api.order.domain.PaymentEventSource;
 import com.miliuna.api.order.gateway.PaymentInfoResult;
 import com.miliuna.api.order.service.PublicOrderQueryService;
 import com.miliuna.api.order.service.WebhookOrderTxService;
@@ -88,9 +89,12 @@ public class DemoPaymentController {
                 normalizedOutcome,
                 order.getId().toString(),
                 order.getTotalAmount(),
-                "ARS"
+                "ARS",
+                "approved".equals(normalizedOutcome) ? "accredited" : "cc_rejected_other_reason",
+                "demo_card",
+                "credit_card"
         );
-        webhookOrderTxService.processVerifiedPayment(order.getId(), syntheticPayment);
+        webhookOrderTxService.processVerifiedPayment(order.getId(), syntheticPayment, PaymentEventSource.DEMO, null);
 
         return ResponseEntity.ok(
                 publicOrderQueryService.getOrderByNumberAndToken(request, orderNumber, token)

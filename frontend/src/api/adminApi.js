@@ -229,6 +229,12 @@ export function getAdminOrderDetail(orderId, options) {
   return apiFetch(`/api/v1/admin/orders/${orderId}`, options);
 }
 
+export function syncAdminOrderPayment(orderId) {
+  return apiFetch(`/api/v1/admin/orders/${orderId}/sync-payment`, {
+    method: "POST",
+  });
+}
+
 export function updateAdminOrderStatus(orderId, { status, notes } = {}) {
   return apiFetch(`/api/v1/admin/orders/${orderId}/status`, {
     method: "PATCH",

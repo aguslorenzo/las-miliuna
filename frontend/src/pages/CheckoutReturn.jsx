@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  CreditCard,
   FlaskConical,
   Loader2,
   MessageCircle,
@@ -14,7 +15,12 @@ import {
 import { TopBanner } from "../components/TopBanner";
 import { Navbar } from "../components/Navbar";
 import { Footer } from "../components/Footer";
-import { getPublicOrder, simulateDemoPayment } from "../api/publicApi";
+import { useCart } from "../context/CartContext";
+import {
+  getPublicOrder,
+  simulateDemoPayment,
+  syncPublicOrderPayment,
+} from "../api/publicApi";
 import { formatArs } from "../utils/formatters";
 
 const STATUS_META = {
@@ -82,11 +88,24 @@ const STATUS_META = {
 
 const MAX_POLL_ATTEMPTS = 10;
 
+const PAID_STATUSES = new Set([
+  "PAID_PENDING_DISPATCH",
+  "PAID",
+  "PAID_STOCK_CONFLICT",
+  "READY_FOR_PICKUP",
+  "SHIPPED",
+  "COMPLETED",
+]);
+
 export function CheckoutReturn() {
   const [searchParams] = useSearchParams();
   const orderNumber = searchParams.get("orderNumber") || "";
   const token = searchParams.get("token") || "";
   const isDemoParam = searchParams.get("demo") === "true";
+  const mpPaymentIdHint =
+    searchParams.get("payment_id") || searchParams.get("collection_id") || "";
+
+  const { clearCart, clearPendingOrder } = useCart();
 
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -95,9 +114,30 @@ export function CheckoutReturn() {
   const [simulating, setSimulating] = useState(false);
   const [demoMessage, setDemoMessage] = useState("");
   const pollCountRef = useRef(0);
+  const initialSyncTriggeredRef = useRef(false);
+  const cartClearedForOrderRef = useRef("");
+
+  const applyOrderCleanup = useCallback(
+    (orderData) => {
+      if (!orderData?.status) return;
+      if (PAID_STATUSES.has(orderData.status)) {
+        if (cartClearedForOrderRef.current !== orderData.orderNumber) {
+          cartClearedForOrderRef.current = orderData.orderNumber;
+          clearCart();
+        }
+        clearPendingOrder();
+      } else if (
+        orderData.status === "EXPIRED" ||
+        orderData.status === "CANCELLED"
+      ) {
+        clearPendingOrder();
+      }
+    },
+    [clearCart, clearPendingOrder],
+  );
 
   const fetchOrder = useCallback(
-    async ({ silent = false } = {}) => {
+    async ({ silent = false, useActiveSync = false } = {}) => {
       if (!orderNumber || !token) {
         setError("Faltan datos de seguimiento (orderNumber o token) en el enlace.");
         setLoading(false);
@@ -107,8 +147,12 @@ export function CheckoutReturn() {
         setRefreshing(true);
       }
       try {
-        const data = await getPublicOrder(orderNumber, token);
+        const data =
+          useActiveSync && !isDemoParam
+            ? await syncPublicOrderPayment(orderNumber, token, mpPaymentIdHint)
+            : await getPublicOrder(orderNumber, token);
         setOrder(data);
+        applyOrderCleanup(data);
         setError(null);
       } catch (err) {
         setError(
@@ -119,14 +163,31 @@ export function CheckoutReturn() {
         setRefreshing(false);
       }
     },
-    [orderNumber, token],
+    [orderNumber, token, isDemoParam, mpPaymentIdHint, applyOrderCleanup],
   );
 
   useEffect(() => {
     pollCountRef.current = 0;
+    initialSyncTriggeredRef.current = false;
     setLoading(true);
-    fetchOrder({ silent: true });
-  }, [fetchOrder]);
+    fetchOrder({ silent: true, useActiveSync: !isDemoParam && Boolean(mpPaymentIdHint) });
+  }, [fetchOrder, isDemoParam, mpPaymentIdHint]);
+
+  // If still PENDING_PAYMENT on initial load without payment_id hint, run one active sync (anti cold-start)
+  useEffect(() => {
+    if (
+      !order ||
+      order.status !== "PENDING_PAYMENT" ||
+      isDemoParam ||
+      initialSyncTriggeredRef.current
+    ) {
+      return;
+    }
+    initialSyncTriggeredRef.current = true;
+    if (!mpPaymentIdHint) {
+      fetchOrder({ silent: true, useActiveSync: true });
+    }
+  }, [order, isDemoParam, mpPaymentIdHint, fetchOrder]);
 
   // Bounded polling while PENDING_PAYMENT in non-demo mode
   useEffect(() => {
@@ -141,7 +202,7 @@ export function CheckoutReturn() {
 
     const timer = setTimeout(() => {
       pollCountRef.current += 1;
-      fetchOrder({ silent: true });
+      fetchOrder({ silent: true, useActiveSync: true });
     }, 4000);
 
     return () => clearTimeout(timer);
@@ -154,6 +215,7 @@ export function CheckoutReturn() {
     try {
       const updated = await simulateDemoPayment(orderNumber, token, outcome);
       setOrder(updated);
+      applyOrderCleanup(updated);
       setDemoMessage(
         outcome === "approved"
           ? "Pago demo aprobado correctamente."
@@ -167,6 +229,8 @@ export function CheckoutReturn() {
       setSimulating(false);
     }
   };
+
+  const isPaidOrder = Boolean(order && PAID_STATUSES.has(order.status));
 
   const statusInfo = order
     ? STATUS_META[order.status] || {
@@ -235,9 +299,21 @@ export function CheckoutReturn() {
                 {statusInfo.description}
               </p>
 
+              {order.status === "PENDING_PAYMENT" &&
+                order.mpPaymentStatus === "rejected" && (
+                  <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">
+                    <strong>El último intento de pago fue rechazado</strong>
+                    {order.mpPaymentStatusDetail
+                      ? ` (${order.mpPaymentStatusDetail})`
+                      : ""}
+                    . Tu reserva sigue activa: podés reintentar con otro medio de
+                    pago en Mercado Pago antes de que venza el tiempo límite.
+                  </div>
+                )}
+
               {/* Acciones principales */}
               <div className="flex flex-wrap items-center gap-3 pt-2">
-                {order.whatsappUrl && (
+                {isPaidOrder && order.whatsappUrl && (
                   <a
                     href={order.whatsappUrl}
                     target="_blank"
@@ -249,11 +325,23 @@ export function CheckoutReturn() {
                   </a>
                 )}
 
+                {order.status === "PENDING_PAYMENT" &&
+                  order.checkoutUrl &&
+                  !isDemoParam && (
+                    <a
+                      href={order.checkoutUrl}
+                      className="font-heading inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-primary-500 hover:bg-primary-600 text-white text-xs font-bold shadow-sm transition-colors"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      Continuar pago en Mercado Pago
+                    </a>
+                  )}
+
                 {order.status === "PENDING_PAYMENT" && (
                   <button
                     type="button"
                     disabled={refreshing}
-                    onClick={() => fetchOrder()}
+                    onClick={() => fetchOrder({ useActiveSync: !isDemoParam })}
                     className="inline-flex items-center gap-1.5 px-4 py-3 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-600 text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw
@@ -261,6 +349,18 @@ export function CheckoutReturn() {
                     />
                     Actualizar estado
                   </button>
+                )}
+
+                {!isPaidOrder && order.whatsappUrl && (
+                  <a
+                    href={order.whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-3 rounded-xl border border-neutral-200 hover:border-emerald-300 text-neutral-500 hover:text-emerald-700 text-xs font-semibold transition-colors"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    ¿Necesitás ayuda? WhatsApp
+                  </a>
                 )}
 
                 <Link

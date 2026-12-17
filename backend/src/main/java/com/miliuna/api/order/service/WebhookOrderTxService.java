@@ -7,8 +7,11 @@ import com.miliuna.api.ledger.service.MerchantLedgerService;
 import com.miliuna.api.order.domain.Order;
 import com.miliuna.api.order.domain.OrderItem;
 import com.miliuna.api.order.domain.OrderItemRepository;
+import com.miliuna.api.order.domain.OrderPaymentEvent;
+import com.miliuna.api.order.domain.OrderPaymentEventRepository;
 import com.miliuna.api.order.domain.OrderRepository;
 import com.miliuna.api.order.domain.OrderStatus;
+import com.miliuna.api.order.domain.PaymentEventSource;
 import com.miliuna.api.order.gateway.PaymentInfoResult;
 import com.miliuna.api.order.notification.OrderPaidNotificationPayload;
 import org.slf4j.Logger;
@@ -18,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -34,26 +38,39 @@ public class WebhookOrderTxService {
     private final OrderItemRepository orderItemRepository;
     private final ProductRepository productRepository;
     private final MerchantLedgerService merchantLedgerService;
+    private final OrderPaymentEventRepository orderPaymentEventRepository;
 
     public WebhookOrderTxService(
             OrderRepository orderRepository,
             OrderItemRepository orderItemRepository,
             ProductRepository productRepository,
-            MerchantLedgerService merchantLedgerService
+            MerchantLedgerService merchantLedgerService,
+            OrderPaymentEventRepository orderPaymentEventRepository
     ) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.productRepository = productRepository;
         this.merchantLedgerService = merchantLedgerService;
+        this.orderPaymentEventRepository = orderPaymentEventRepository;
     }
 
     @Transactional
     public Optional<OrderPaidNotificationPayload> processVerifiedPayment(UUID orderId, PaymentInfoResult paymentInfo) {
+        return processVerifiedPayment(orderId, paymentInfo, PaymentEventSource.WEBHOOK, null);
+    }
+
+    @Transactional
+    public Optional<OrderPaidNotificationPayload> processVerifiedPayment(
+            UUID orderId,
+            PaymentInfoResult paymentInfo,
+            PaymentEventSource eventSource,
+            String xRequestId
+    ) {
         Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("No se encontró la orden referenciada en el pago: " + orderId));
 
         String paymentId = paymentInfo.paymentId();
-        String mpStatus = paymentInfo.status() != null ? paymentInfo.status().trim().toLowerCase() : "";
+        String mpStatus = paymentInfo.status() != null ? paymentInfo.status().trim().toLowerCase(Locale.ROOT) : "";
 
         // Strict idempotency check
         if (order.getStatus() == OrderStatus.PAID_PENDING_DISPATCH
@@ -66,7 +83,7 @@ public class WebhookOrderTxService {
             return Optional.empty();
         }
 
-        if (order.getStatus() == OrderStatus.CANCELLED && paymentId.equals(order.getMpPaymentId())) {
+        if (order.getStatus() == OrderStatus.CANCELLED && paymentId != null && paymentId.equals(order.getMpPaymentId())) {
             log.info("Webhook idempotency no-op: order {} was already cancelled by payment {}", order.getOrderNumber(), paymentId);
             return Optional.empty();
         }
@@ -98,9 +115,11 @@ public class WebhookOrderTxService {
 
                 Instant paidAt = Instant.now();
                 order.setMpPaymentId(paymentId);
+                applyPaymentMetadata(order, mpStatus, paymentInfo);
                 order.setPaidAt(paidAt);
                 order.setStatus(OrderStatus.PAID_PENDING_DISPATCH);
                 orderRepository.saveAndFlush(order);
+                recordPaymentEvent(order, paymentInfo, mpStatus, eventSource, xRequestId);
 
                 creditMerchantLedgerEntries(order, items);
                 return Optional.of(toNotificationPayload(order, items));
@@ -119,6 +138,7 @@ public class WebhookOrderTxService {
 
                 Instant paidAt = Instant.now();
                 order.setMpPaymentId(paymentId);
+                applyPaymentMetadata(order, mpStatus, paymentInfo);
                 order.setPaidAt(paidAt);
 
                 if (allStockAvailable) {
@@ -132,6 +152,7 @@ public class WebhookOrderTxService {
                     order.setStatus(OrderStatus.PAID_PENDING_DISPATCH);
                     appendOrderNote(order, "Pago aprobado tardío auto-recuperado con stock disponible (MP #" + paymentId + ").");
                     orderRepository.saveAndFlush(order);
+                    recordPaymentEvent(order, paymentInfo, mpStatus, eventSource, xRequestId);
 
                     creditMerchantLedgerEntries(order, items);
                     return Optional.of(toNotificationPayload(order, items));
@@ -144,10 +165,11 @@ public class WebhookOrderTxService {
                                     + ") tras expiración de reserva sin stock disponible. Coordinar cambio o devolución."
                     );
                     orderRepository.saveAndFlush(order);
+                    recordPaymentEvent(order, paymentInfo, mpStatus, eventSource, xRequestId);
                     return Optional.empty();
                 }
             }
-        } else if ("rejected".equals(mpStatus) || "cancelled".equals(mpStatus)) {
+        } else if ("cancelled".equals(mpStatus) || (eventSource == PaymentEventSource.DEMO && "rejected".equals(mpStatus))) {
             if (order.getStatus() == OrderStatus.PENDING_PAYMENT) {
                 for (Map.Entry<UUID, Integer> entry : quantitiesByProduct.entrySet()) {
                     Product product = productMap.get(entry.getKey());
@@ -161,13 +183,59 @@ public class WebhookOrderTxService {
                 productRepository.saveAllAndFlush(lockedProducts);
 
                 order.setMpPaymentId(paymentId);
+                applyPaymentMetadata(order, mpStatus, paymentInfo);
                 order.setStatus(OrderStatus.CANCELLED);
                 appendOrderNote(order, "Orden cancelada por pago " + mpStatus + " en MercadoPago (MP #" + paymentId + ").");
                 orderRepository.saveAndFlush(order);
+                recordPaymentEvent(order, paymentInfo, mpStatus, eventSource, xRequestId);
+            }
+        } else if ("rejected".equals(mpStatus) || "pending".equals(mpStatus) || "in_process".equals(mpStatus)
+                || "authorized".equals(mpStatus) || "in_mediation".equals(mpStatus)) {
+            if (order.getStatus() == OrderStatus.PENDING_PAYMENT) {
+                // Record attempt & update metadata, but preserve PENDING_PAYMENT & stock reservation until TTL expires
+                applyPaymentMetadata(order, mpStatus, paymentInfo);
+                orderRepository.saveAndFlush(order);
+                recordPaymentEvent(order, paymentInfo, mpStatus, eventSource, xRequestId);
+                log.info("Recorded {} payment attempt (MP #{}, detail={}) for order {} while preserving PENDING_PAYMENT.",
+                        mpStatus, paymentId, paymentInfo.statusDetail(), order.getOrderNumber());
             }
         }
 
         return Optional.empty();
+    }
+
+    private void applyPaymentMetadata(Order order, String mpStatus, PaymentInfoResult paymentInfo) {
+        order.setMpPaymentStatus(mpStatus);
+        if (paymentInfo.statusDetail() != null && !paymentInfo.statusDetail().isBlank()) {
+            order.setMpPaymentStatusDetail(paymentInfo.statusDetail().trim());
+        }
+        if (paymentInfo.paymentMethodId() != null && !paymentInfo.paymentMethodId().isBlank()) {
+            order.setMpPaymentMethodId(paymentInfo.paymentMethodId().trim());
+        }
+        if (paymentInfo.paymentTypeId() != null && !paymentInfo.paymentTypeId().isBlank()) {
+            order.setMpPaymentTypeId(paymentInfo.paymentTypeId().trim());
+        }
+    }
+
+    private void recordPaymentEvent(
+            Order order,
+            PaymentInfoResult paymentInfo,
+            String mpStatus,
+            PaymentEventSource eventSource,
+            String xRequestId
+    ) {
+        OrderPaymentEvent event = new OrderPaymentEvent();
+        event.setStoreId(order.getStoreId());
+        event.setOrderId(order.getId());
+        event.setMpPaymentId(paymentInfo.paymentId());
+        event.setEventSource(eventSource != null ? eventSource : PaymentEventSource.WEBHOOK);
+        event.setMpStatus(mpStatus);
+        event.setMpStatusDetail(paymentInfo.statusDetail());
+        event.setMpPaymentMethodId(paymentInfo.paymentMethodId());
+        event.setMpPaymentTypeId(paymentInfo.paymentTypeId());
+        event.setTransactionAmount(paymentInfo.transactionAmount());
+        event.setXRequestId(xRequestId);
+        orderPaymentEventRepository.saveAndFlush(event);
     }
 
     private void creditMerchantLedgerEntries(Order order, List<OrderItem> items) {

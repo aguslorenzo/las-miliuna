@@ -15,12 +15,14 @@ import {
   Mail,
   Phone,
   User,
+  RefreshCw,
 } from "lucide-react";
 import {
   getAdminOrderDetail,
   updateAdminOrderStatus,
   confirmAdminOrderPayment,
   cancelAdminOrder,
+  syncAdminOrderPayment,
 } from "../../api/adminApi";
 import { formatArs } from "../../utils/formatters";
 import { buildWhatsappUrl, formatDateTimeAr } from "../../utils/dateAr";
@@ -217,6 +219,21 @@ export function OrderDetailDrawer({ orderId, onClose, onOrderUpdated }) {
     }
   };
 
+  const handleSyncMercadoPago = async () => {
+    if (!order || actionLoading) return;
+    setActionLoading(true);
+    setActionError("");
+    try {
+      const updated = await syncAdminOrderPayment(order.id);
+      setOrder(updated);
+      onOrderUpdated?.(updated);
+    } catch (err) {
+      setActionError(err?.detail || "No pudimos verificar el pago en Mercado Pago.");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   const openCancelDialog = () => {
     if (!order) return;
     const isReservation = order.status === "RESERVED_IG_LIVE";
@@ -292,6 +309,11 @@ export function OrderDetailDrawer({ orderId, onClose, onOrderUpdated }) {
       )
     : null;
   const addressEntries = formatShippingAddressEntries(order?.shippingAddress);
+
+  const canSyncMercadoPago =
+    order &&
+    order.paymentMethod === "MERCADOPAGO" &&
+    (order.status === "PENDING_PAYMENT" || order.status === "EXPIRED");
 
   const canCancelOrder =
     order &&
@@ -603,8 +625,24 @@ export function OrderDetailDrawer({ orderId, onClose, onOrderUpdated }) {
                   </div>
                 )}
 
+                {/* MERCADOPAGO active sync (PENDING_PAYMENT / EXPIRED) */}
+                {canSyncMercadoPago && (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={actionLoading}
+                      onClick={handleSyncMercadoPago}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-primary-500 hover:bg-primary-600 disabled:opacity-50 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${actionLoading ? "animate-spin" : ""}`} />
+                      Verificar pago en Mercado Pago
+                    </button>
+                  </div>
+                )}
+
                 {/* No actions available */}
                 {!(
+                  canSyncMercadoPago ||
                   order.status === "RESERVED_IG_LIVE" ||
                   order.status === "PAID_PENDING_DISPATCH" ||
                   order.status === "READY_FOR_PICKUP" ||
@@ -698,6 +736,42 @@ export function OrderDetailDrawer({ orderId, onClose, onOrderUpdated }) {
                           {formatDateTimeAr(order.reservationExpiresAt)}
                         </strong>
                       </p>
+                    )}
+                    {order.paymentMethod === "MERCADOPAGO" && (
+                      <div className="pt-2 mt-2 border-t border-neutral-100 space-y-1 text-[11px] text-neutral-600">
+                        <p className="font-bold text-neutral-500 uppercase tracking-wider text-[10px]">
+                          Auditoría Mercado Pago
+                        </p>
+                        {order.mpPaymentId && (
+                          <p>
+                            ID de pago:{" "}
+                            <strong className="font-mono text-neutral-800">{order.mpPaymentId}</strong>
+                          </p>
+                        )}
+                        {order.mpPreferenceId && (
+                          <p>
+                            Preferencia:{" "}
+                            <strong className="font-mono text-neutral-700 break-all">{order.mpPreferenceId}</strong>
+                          </p>
+                        )}
+                        {order.mpPaymentStatus && (
+                          <p>
+                            Estado MP:{" "}
+                            <strong>
+                              {order.mpPaymentStatus}
+                              {order.mpPaymentStatusDetail ? ` (${order.mpPaymentStatusDetail})` : ""}
+                            </strong>
+                          </p>
+                        )}
+                        {(order.mpPaymentMethodId || order.mpPaymentTypeId) && (
+                          <p>
+                            Medio MP:{" "}
+                            <strong>
+                              {[order.mpPaymentMethodId, order.mpPaymentTypeId].filter(Boolean).join(" · ")}
+                            </strong>
+                          </p>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>

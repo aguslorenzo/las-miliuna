@@ -9,6 +9,7 @@ import com.miliuna.api.order.domain.OrderChannel;
 import com.miliuna.api.order.domain.OrderStatus;
 import com.miliuna.api.order.service.AdminOrderOperationService;
 import com.miliuna.api.order.service.AdminOrderQueryService;
+import com.miliuna.api.order.service.MercadoPagoSyncService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -36,13 +37,16 @@ public class AdminOrderController {
 
     private final AdminOrderQueryService adminOrderQueryService;
     private final AdminOrderOperationService adminOrderOperationService;
+    private final MercadoPagoSyncService mercadoPagoSyncService;
 
     public AdminOrderController(
             AdminOrderQueryService adminOrderQueryService,
-            AdminOrderOperationService adminOrderOperationService
+            AdminOrderOperationService adminOrderOperationService,
+            MercadoPagoSyncService mercadoPagoSyncService
     ) {
         this.adminOrderQueryService = adminOrderQueryService;
         this.adminOrderOperationService = adminOrderOperationService;
+        this.mercadoPagoSyncService = mercadoPagoSyncService;
     }
 
     @GetMapping
@@ -89,5 +93,11 @@ public class AdminOrderController {
             @Valid @RequestBody(required = false) CancelOrderRequest request
     ) {
         return ResponseEntity.ok(adminOrderOperationService.cancelOrder(orderId, request));
+    }
+
+    @PostMapping("/{orderId}/sync-payment")
+    @Operation(summary = "Verificar y reconciliar el estado del pago de una orden web directamente contra MercadoPago")
+    public ResponseEntity<AdminOrderDetailResponse> syncOrderPayment(@PathVariable UUID orderId) {
+        return ResponseEntity.ok(mercadoPagoSyncService.syncAdminOrderPayment(orderId));
     }
 }

@@ -48,6 +48,20 @@ class MercadoPagoSignatureValidatorTest {
     }
 
     @Test
+    void shouldNormalizeAlphanumericDataIdToLowercaseBeforeHmacValidation() {
+        String uppercaseDataId = "PAY-ABC-987654";
+        String requestId = "req-uuid-lower";
+        String ts = "1733000001";
+
+        String manifest = "id:pay-abc-987654;request-id:req-uuid-lower;ts:1733000001;";
+        String hmac = MercadoPagoSignatureValidator.computeHmacHex(SECRET, manifest);
+        String xSignature = "ts=" + ts + ",v1=" + hmac;
+
+        assertThatCode(() -> validator.validateSignatureOrThrow(xSignature, requestId, uppercaseDataId))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
     void shouldSkipVerificationOnlyWhenExplicitlyDisabledForLocalDev() {
         properties.setWebhookSignatureVerificationEnabled(false);
         assertThatCode(() -> validator.validateSignatureOrThrow(null, null, "987654321"))

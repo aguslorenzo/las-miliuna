@@ -3,3 +3,4 @@ app:
     enabled: true
   mercadopago:
     mode: demo
+    startup-validation-enabled: false

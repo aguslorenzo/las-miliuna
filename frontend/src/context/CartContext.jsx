@@ -8,8 +8,32 @@ import {
 } from "react";
 
 const CART_STORAGE_KEY = "miliuna_cart_v1";
+const PENDING_ORDER_STORAGE_KEY = "miliuna_pending_order_v1";
 
 const CartContext = createContext(null);
+
+function isPendingOrderActive(pending) {
+  if (!pending || !pending.orderNumber || !pending.checkoutUrl) return false;
+  if (!pending.reservationExpiresAt) return true;
+  const expiresMs = Date.parse(pending.reservationExpiresAt);
+  if (Number.isNaN(expiresMs)) return true;
+  return expiresMs > Date.now();
+}
+
+function loadInitialPendingOrder() {
+  try {
+    const raw = window.localStorage.getItem(PENDING_ORDER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!isPendingOrderActive(parsed)) {
+      window.localStorage.removeItem(PENDING_ORDER_STORAGE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 function loadInitialCart() {
   try {
@@ -37,6 +61,7 @@ function loadInitialCart() {
 
 export function CartProvider({ children }) {
   const [cartItems, setCartItems] = useState(loadInitialCart);
+  const [pendingOrder, setPendingOrderState] = useState(loadInitialPendingOrder);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [stockNotice, setStockNotice] = useState("");
@@ -49,6 +74,61 @@ export function CartProvider({ children }) {
       // Ignore storage quota errors
     }
   }, [cartItems]);
+
+  const setPendingOrder = useCallback((orderRef) => {
+    if (!isPendingOrderActive(orderRef)) {
+      setPendingOrderState(null);
+      try {
+        window.localStorage.removeItem(PENDING_ORDER_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      return;
+    }
+    const normalized = {
+      orderNumber: orderRef.orderNumber,
+      publicAccessToken: orderRef.publicAccessToken || "",
+      checkoutUrl: orderRef.checkoutUrl,
+      reservationExpiresAt: orderRef.reservationExpiresAt || null,
+    };
+    setPendingOrderState(normalized);
+    try {
+      window.localStorage.setItem(
+        PENDING_ORDER_STORAGE_KEY,
+        JSON.stringify(normalized),
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, []);
+
+  const clearPendingOrder = useCallback(() => {
+    setPendingOrderState(null);
+    try {
+      window.localStorage.removeItem(PENDING_ORDER_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  // Automatically clear expired pendingOrder when drawer/checkout opens or on timer
+  useEffect(() => {
+    if (!pendingOrder) return undefined;
+    if (!isPendingOrderActive(pendingOrder)) {
+      clearPendingOrder();
+      return undefined;
+    }
+    if (!pendingOrder.reservationExpiresAt) return undefined;
+    const msUntilExpiry = Date.parse(pendingOrder.reservationExpiresAt) - Date.now();
+    if (msUntilExpiry <= 0) {
+      clearPendingOrder();
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      clearPendingOrder();
+    }, Math.min(msUntilExpiry + 500, 2147483647));
+    return () => clearTimeout(timer);
+  }, [pendingOrder, clearPendingOrder]);
 
   const clearStockNotice = useCallback(() => setStockNotice(""), []);
 
@@ -183,6 +263,9 @@ export function CartProvider({ children }) {
         cartItems,
         cartCount,
         subtotal,
+        pendingOrder: isPendingOrderActive(pendingOrder) ? pendingOrder : null,
+        setPendingOrder,
+        clearPendingOrder,
         isCartOpen,
         openCart,
         closeCart,

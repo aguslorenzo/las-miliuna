@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Link } from "react-router-dom";
 import {
   X,
   Plus,
@@ -7,6 +8,7 @@ import {
   ShoppingBag,
   ImageOff,
   Store,
+  CreditCard,
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useStoreStatus } from "../context/StoreStatusContext";
@@ -17,6 +19,8 @@ export function CartDrawer() {
     cartItems,
     cartCount,
     subtotal,
+    pendingOrder,
+    clearPendingOrder,
     isCartOpen,
     closeCart,
     openCheckout,
@@ -67,6 +71,47 @@ export function CartDrawer() {
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {/* Pending payment resume banner */}
+        {pendingOrder && (
+          <div className="mx-5 mt-4 p-3.5 rounded-2xl bg-primary-50/70 border border-primary-200 text-xs space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <p className="font-bold text-primary-700">
+                Tenés un pago pendiente (#{pendingOrder.orderNumber})
+              </p>
+              <button
+                type="button"
+                onClick={clearPendingOrder}
+                className="text-neutral-400 hover:text-neutral-700 font-bold cursor-pointer"
+                aria-label="Descartar aviso de pago pendiente"
+              >
+                ×
+              </button>
+            </div>
+            <p className="text-[11px] text-neutral-600 leading-relaxed">
+              Tus productos siguen reservados. Retomá el pago directamente para no
+              chocar con tu propia reserva de stock.
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <a
+                href={pendingOrder.checkoutUrl}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary-500 hover:bg-primary-600 text-white font-bold text-[11px] transition-colors"
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                Retomar pago en Mercado Pago
+              </a>
+              {pendingOrder.publicAccessToken && (
+                <Link
+                  to={`/checkout/return?orderNumber=${encodeURIComponent(pendingOrder.orderNumber)}&token=${encodeURIComponent(pendingOrder.publicAccessToken)}`}
+                  onClick={closeCart}
+                  className="text-[11px] font-semibold text-primary-600 hover:underline"
+                >
+                  Ver estado
+                </Link>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Stock notice */}
         {stockNotice && (

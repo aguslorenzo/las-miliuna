@@ -5,6 +5,7 @@ import com.miliuna.api.common.exception.ResourceNotFoundException;
 import com.miliuna.api.order.api.dto.MercadoPagoWebhookPayload;
 import com.miliuna.api.order.domain.Order;
 import com.miliuna.api.order.domain.OrderRepository;
+import com.miliuna.api.order.domain.PaymentEventSource;
 import com.miliuna.api.order.gateway.MercadoPagoSignatureValidator;
 import com.miliuna.api.order.gateway.PaymentGatewayPort;
 import com.miliuna.api.order.gateway.PaymentInfoResult;
@@ -96,7 +97,12 @@ public class MercadoPagoWebhookService {
 
         // 3. Transactional processing with pessimistic locks (commits upon return)
         Optional<OrderPaidNotificationPayload> notificationPayloadOpt =
-                webhookOrderTxService.processVerifiedPayment(orderId, paymentInfo);
+                webhookOrderTxService.processVerifiedPayment(
+                        orderId,
+                        paymentInfo,
+                        PaymentEventSource.WEBHOOK,
+                        xRequestIdHeader
+                );
 
         // 4. Post-commit notification outside transaction using immutable DTO
         notificationPayloadOpt.ifPresent(notificationPayload -> {

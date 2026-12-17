@@ -12,8 +12,22 @@ public record CreatePreferenceCommand(
         BigDecimal totalAmount,
         Instant createdAt,
         Instant expiresAt,
+        String payerName,
+        String payerEmail,
         List<PreferenceItem> items
 ) {
+    public CreatePreferenceCommand(
+            UUID orderId,
+            String orderNumber,
+            String publicAccessToken,
+            BigDecimal totalAmount,
+            Instant createdAt,
+            Instant expiresAt,
+            List<PreferenceItem> items
+    ) {
+        this(orderId, orderNumber, publicAccessToken, totalAmount, createdAt, expiresAt, null, null, items);
+    }
+
     public record PreferenceItem(
             String id,
             String title,

@@ -9,6 +9,7 @@ import com.miliuna.api.order.domain.Order;
 import com.miliuna.api.order.domain.OrderItem;
 import com.miliuna.api.order.domain.OrderItemRepository;
 import com.miliuna.api.order.domain.OrderRepository;
+import com.miliuna.api.order.domain.OrderStatus;
 import com.miliuna.api.order.notification.WhatsappLinkBuilder;
 import com.miliuna.api.store.domain.Store;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -78,11 +80,22 @@ public class PublicOrderQueryService {
                 items
         );
 
+        String activeCheckoutUrl = null;
+        if (order.getStatus() == OrderStatus.PENDING_PAYMENT
+                && order.getMpCheckoutUrl() != null
+                && !order.getMpCheckoutUrl().isBlank()
+                && (order.getReservationExpiresAt() == null || order.getReservationExpiresAt().isAfter(Instant.now()))) {
+            activeCheckoutUrl = order.getMpCheckoutUrl();
+        }
+
         return new PublicOrderStatusResponse(
                 order.getId(),
                 order.getOrderNumber(),
                 order.getStatus(),
                 order.getMpPaymentId(),
+                order.getMpPaymentStatus(),
+                order.getMpPaymentStatusDetail(),
+                activeCheckoutUrl,
                 order.getFulfillmentType(),
                 order.getSubtotalAmount(),
                 order.getShippingAmount(),
